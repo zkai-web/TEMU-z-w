@@ -1,0 +1,21 @@
+# ---- TEMU 构建产物（make 生成，不入库）----
+TEMU/build/
+TEMU/loongarch_sc/build/
+TEMU/*.bin
+TEMU/*.coe
+TEMU/log.txt
+
+# ---- Vivado 运行时生成物 ----
+# 注意：老师仓库里已有的 *.cache/ 、*.hw/ 、*.ip_user_files/ 不在此列，保持原样入库
+*.runs/
+*.sim/
+*.Xil/
+*.jou
+*.backup.log
+
+# ---- 编辑器 / 系统 ----
+.vscode/
+.idea/
+*.swp
+.DS_Store
+Thumbs.db

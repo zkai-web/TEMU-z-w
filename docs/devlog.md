@@ -1,0 +1,129 @@
+# 开发日志（实验三 · TEMU / LoongArch32）
+
+## 一、老师要求的"日志"到底是什么
+
+PPT 第 19 页《注意事项》原文：
+
+> - 框架代码运行环境与 NEMU 尽量一致。
+> - 使用 git 进行版本控制，以组为单位进行远程仓库同步。
+> - **阶段性更新远程仓库（更新频率 ≤ 3 天），并为工程打标签（git tag），标签注明代码的主要更改，作为评分参考。**
+> - 本门课程所有工程均使用同一个远程仓库管理！！！
+> - **实验三无需提交实验报告，只需要提交工程代码。**
+
+**解读：老师要的"日志"不是一份 Word 周报，而是"可审查的 git 提交历史 + tag 链"。**
+因为不交报告，老师只能看仓库 —— 他能看到的"日志"就是这三样：
+
+| 老师看什么 | 你该怎么写 |
+|---|---|
+| commit 历史 | 一次提交做一件事，message 写"做了什么 + 怎么验证的" |
+| 推送频率 | 每 2 天推一次（硬性 ≤ 3 天），不要最后一天一次性推完 |
+| git tag | 每个阶段结束打一个 tag，**tag 的 message 就是阶段总结**，这是评分直接依据 |
+
+本文件是辅助证据，真正决定分数的是 commit + tag。所以这里不必写长，写**决策、踩坑、验证证据**就够。
+
+---
+
+## 二、三条硬规则
+
+**规则 1：一次提交 = 一条指令或一个命令**
+
+```bash
+git add TEMU/temu/src/cpu/3r-type.c
+git commit -m "feat(cpu): 实现 or 语义与 3R 型译码
+
+- 在 _group1_3R 表中对应槽位挂载 or
+- rd = rj | rk
+- 验证: si 单步 test/or.S，r4 = 0x0000000f 符合预期"
+```
+
+类型前缀：`feat` / `fix` / `refactor` / `test` / `docs` / `chore`。
+
+**规则 2：每个 tag 必须能被"验证"，不能只是"写了点代码"**
+
+```bash
+git tag -a v0.3-core14 -m "必做14条指令全部通过，含 ld/st 的符号扩展与小端验证"
+git push origin --tags
+```
+
+**规则 3：`main` 分支任何时刻都要能编译**
+
+提交前先 `make` 一遍，别把编译不过的代码推上去。
+
+**规则 4（团队）：只在自己的分支上提交，不直接推 `main`**
+
+4 个人同时改 `main` 必然冲突。分支按人切：
+
+```
+main                  ← 只接受合并，任何时刻可编译
+├── feat/A-branch     ← A：exec.c / special.c / reg.c / 分支指令 / Golden Trace
+├── feat/B-alu        ← B：3r-type.c / test/
+├── feat/C-mem        ← C：i12-type.c / i20-type.c / memory/
+└── feat/D-monitor    ← D：monitor/*（命令、表达式、监视点、GUI）
+```
+
+- 每天 **21:00** 前把分支 push 上去、开 PR，A 当天合并
+- 头文件（`include/`）是冲突重灾区：**不要私自加字段**，报给 A 统一改
+- 文件所有权详见 `docs/开发计划.md` 第 2.3 节，谁碰别人的文件就是违规
+
+---
+
+## 三、每日条目模板
+
+````markdown
+## D07 · 2026-12-11 · tag v0.3-core14
+
+### 今日目标
+完成 beq / bne 分支指令
+
+### 实际完成
+- beq / bne：offset 符号扩展到 32 位后左移 2 位，目标地址 = 当前 pc + offset
+- 踩坑：最初以 pc+4 为基准，导致循环多跑一轮；改回以当前指令 pc 为基准后正确
+
+### 验证
+```
+make clean && make run
+si 20          # test/branch.S
+info r         # r4 最终 = 0x00000005，与手算一致
+```
+
+### 遗留 / 明日
+- [ ] 分支指令尚未接入 Golden Trace 的排除逻辑（P6 阶段处理）
+- [ ] 明日：lu12i.w / pcaddu12i
+````
+
+---
+
+## 四、实际记录
+
+### D0 · 2026-12-04 · tag v0.0-import
+
+**今日目标**
+确认指令集方向，搭好本地工程与远程仓库。
+
+**实际完成**
+- 确认老师给的两个仓库是两个**平行项目**，非同一框架的两个分支：
+  - `wjztju/minimip32-lite` → MiniMIPS32_Lite_FullSyS（MIPS32，Level 1）
+  - `wjztju/loongarch-lite` → LoongArch32_Lite_FullSyS（LoongArch32，Level 2）
+- 本组选择 **LoongArch32（Level 2，最终得分 ×1.05）**，采用 `loongarch-lite`。
+- 源码级确认指令集为 LoongArch，不是 MIPS：
+  - `TEMU/temu/src/cpu/` 按 3R / 2RI12 / 2RI20 格式分文件（MIPS 会是 R/I/J 型）
+  - `default.ld` 含 `OUTPUT_ARCH(loongarch)`
+  - 交叉工具链 `loongarch32r-linux-gnusf-`，参数 `-mabi=ilp32s`（LA32R + 软浮点）
+- 本地工程来自 zip 解压（**不含 .git 历史**），`git init -b main` 重建仓库并推送至 GitHub `zkai-web/TEMU-z-w`。
+- 新增 `.gitignore`，排除 TEMU 构建产物与 Vivado **运行时**生成物（老师仓库里已带的 `.cache/`、`.hw/`、`.ip_user_files/` 保持原样入库，不做过滤）。
+- 制定团队分工与 15 个工作日线性计划（见 `docs/开发计划.md`）：4 个角色按**文件所有权**切分，9 个里程碑 tag，每周一/三/五三次推送。
+
+**框架现状盘点（重要）**
+- 已实现：`help` / `c` / `q` 三条命令；指令仅 `or`、`ori`、`lu12i.w` 三条 + `temu_trap`
+- 未实现：其余指令在 `exec.c` 译码表中均为 `inv`，代码里留有 `/* TODO: Add more instructions!!! */`
+- 结论：**沿用现有多级译码框架填表，不要自己另起一套**
+
+**待验证（下次补）**
+- [ ] 安装交叉工具链 `loongarch32r-linux-gnusf-`（智慧树 → 实验工具 → LA32 编译环境）
+- [ ] `make` 编译 TEMU 通过
+- [ ] `cd TEMU/loongarch_sc && make` 生成 `inst.bin` / `data.bin`
+- [ ] `make run` 进入 TEMU 提示符，`help` / `c` / `q` 正常
+- [ ] 4 名成员各自 clone 仓库并跑通 `make`（有一人跑不通就是 D1 未完成）
+
+**下一步**
+上述四项全绿后打 `v0.1-env`，然后进入 P1（内存模型 + 寄存器 + `si`）。
