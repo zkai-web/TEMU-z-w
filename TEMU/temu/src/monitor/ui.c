@@ -54,6 +54,17 @@ static int cmd_si(char *args) {
 	return 0;
 }
 
+static int cmd_info(char *args) {
+	char *subcmd = args == NULL ? NULL : strtok(args, " \t");
+	if(subcmd == NULL || strcmp(subcmd, "r") != 0 || strtok(NULL, " \t") != NULL) {
+		printf("Usage: info r\n");
+		return 0;
+	}
+
+	display_reg();
+	return 0;
+}
+
 static int cmd_q(char *args) {
 	return -1;
 }
@@ -68,6 +79,7 @@ static struct {
 	{ "help", "Display informations about all supported commands", cmd_help },
 	{ "c", "Continue the execution of the program", cmd_c },
 	{ "si", "Execute N instructions, or one if N is omitted", cmd_si },
+	{ "info", "Display program state (info r for registers)", cmd_info },
 	{ "q", "Exit TEMU", cmd_q }
 
 	/* TODO: Add more commands */
