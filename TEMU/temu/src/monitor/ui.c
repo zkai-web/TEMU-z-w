@@ -114,7 +114,16 @@ static int cmd_help(char *args) {
 void ui_mainloop() {
 	while(1) {
 		char *str = rl_gets();
-		char *str_end = str + strlen(str);
+		char *str_end;
+
+		/* Ctrl+D (EOF) makes readline return NULL; exit instead of crashing
+		 * in strlen(NULL). */
+		if(str == NULL) {
+			printf("\n");
+			return;
+		}
+
+		str_end = str + strlen(str);
 
 		/* extract the first token as the command */
 		char *cmd = strtok(str, " \t");
