@@ -45,24 +45,25 @@ git tag -a v0.3-core14 -m "必做14条指令全部通过，含 ld/st 的符号�
 git push origin --tags
 ```
 
-**规则 3：`main` 分支任何时刻都要能编译**
+**规则 3：推送前先 `make` 一遍，别把编译不过的代码推上去**
 
-提交前先 `make` 一遍，别把编译不过的代码推上去。
-
-**规则 4（团队）：只在自己的分支上提交，不直接推 `main`**
+**规则 4（团队）：只在自己的分支上提交，`main` 全程冻结**
 
 4 个人同时改 `main` 必然冲突。分支按人切：
 
 ```
-main                  ← 只接受合并，任何时刻可编译
-├── feat/A-branch     ← A：exec.c / special.c / reg.c / 分支指令 / Golden Trace
+main                  ← 【冻结】最终互检通过前不接受任何提交与合并
+├── test-zk           ← 集成分支：所有功能先汇到这里
+├── feat/jia-R2       ← 吴林锦：monitor 命令层
 ├── feat/B-alu        ← B：3r-type.c / test/
 ├── feat/C-mem        ← C：i12-type.c / i20-type.c / memory/
-└── feat/D-monitor    ← D：monitor/*（命令、表达式、监视点、GUI）
+└── feat/D-monitor    ← D：monitor/*（表达式、监视点、GUI）
 ```
 
-- 每天 **21:00** 前把分支 push 上去、开 PR，A 当天合并
-- 头文件（`include/`）是冲突重灾区：**不要私自加字段**，报给 A 统一改
+- **`main` 从 D2 起冻结**：只保留框架基线 + `v0.0-import`，不做任何合并。等最终两人交叉互检通过后，才做唯一一次 `test-zk → main` 合并
+- 日常集成分支是 **`test-zk`**：功能分支合进 `test-zk`，tag 也打在 `test-zk` 上
+- 每天 **21:00** 前把分支 push 上去、开 PR，集成人当天合并进 `test-zk`
+- 头文件（`include/`）是冲突重灾区：**不要私自加字段**，报给集成人统一改
 - 文件所有权详见 `docs/开发计划.md` 第 2.3 节，谁碰别人的文件就是违规
 
 ---
@@ -178,3 +179,61 @@ Ctrl+D                 # 正常退出，无段错误
 **遗留 / 明日**
 - [ ] 交叉工具链在组内其他成员机器上复现
 - [ ] 进入 P1：内存模型、`info w`、表达式求值
+
+### D3 · 2026-12-08 · tag v0.2-env · 真实构建环境 + LA32 交叉工具链打通（朱凯）
+
+**今日目标**
+把"能编译"从静态推断变成真跑通：搭出 Linux 构建环境，装上课程指定的 LA32 交叉工具链，用真实的 `.S` 测试程序端到端验证仿真器。
+
+**实际完成**
+
+1) Windows 侧先做一次快速验证（不依赖 WSL）
+- 本机 MinGW gcc 8.1.0 缺 `readline` 与 POSIX `regex.h`，在仓库外造桩件（`readline` 用 `fgets` 顶替、`regex` 恒不匹配），**仅用于验证构建，未进仓库**
+- 14 个源文件全部通过 `-Wall -Werror` 并链接成功
+- 手工编码 4 条 LA32 指令（`lu12i.w` / `ori` / `or` / trap）验证单步、寄存器、陷阱，结果与预期一致
+
+2) 搭真实 Linux 环境（VirtualBox 7.2 + Vagrant）
+- `ubuntu/jammy64`（Ubuntu 22.04 LTS），2 核 2 GB，共享目录 `C:\D\下载\实验\数字设计\TEMU` → `/temu`
+- 依赖：`build-essential`（gcc 11.4.0）、`libreadline-dev`、`git`、`binutils`
+- `make` 一次通过，`-lreadline` 真实链接成功，产物 `build/temu`
+
+3) 安装 LA32 交叉工具链
+- 来源：智慧树 → 实验工具 → `loongarch32r-linux-gnusf-2022-05-20-x86.zip`（内含同名 tar.gz + 安装配置文档）
+- 安装到 `/opt/la32`，PATH 写入 `/etc/profile.d/la32.sh`
+- 版本：**gcc 8.3.0**，target `loongarch32r-linux-gnusf`，binutils 2.31.1，emulation `elf32loongarch`
+- 冒烟测试：`nop` → `03400000`（`andi $r0,$r0,0x0`，LoongArch 标准 NOP 编码）
+- 架构为 **x86-64 ELF**，不需要补 `libc6:i386`
+
+4) `logic.S` 端到端跑通
+- `cd TEMU/loongarch_sc && make` → `inst.bin`（20 B）、`data.bin`（0 B）
+- `cd .. && make run` 执行 `si 4` → `info r` → `c`
+
+**验证**
+```
+cd /temu/TEMU/loongarch_sc && make && cd ..
+printf 'si 4\ninfo r\nc\nq\n' | ./build/temu inst.bin
+```
+输出：
+```
+   0:  15 00 80 04   lu12i.w  $a0,  0x80400
+   4:  03 84 00 85   ori      $a1,  $a0,  0x100
+   8:  03 83 fc 0c   ori      $t0,  $zero,  0x0ff
+   c:  00 15 30 b7   or       $s0,  $a1,  $t0
+
+$a0  0x80400000   $a1  0x80400100   $t0  0x000000ff   $s0  0x804001ff
+
+temu: HIT GOOD TRAP at $pc = 0x80000010
+```
+`$s0 = 0x804001ff` 与 D1 记录的数字**完全一致**，队友那批工作经独立环境复核成立。
+
+**踩坑**
+- **`ubuntu/netproj` box 不可用**：2021 年打包的网络实验客户端，老内核在 VirtualBox 7.2 下直接 RCU stall（`rcu_sched detected stalls on CPUs/tasks`，启动日志停在 6 秒）。换官方 `ubuntu/jammy64` 解决
+- **VM 里 `git status` 报 404 个文件被修改**：看着像代码被动过，实为行尾符差异 —— 宿主机 `core.autocrlf=true`（磁盘 CRLF、index LF），VM 默认 `false`（拿 CRLF 直接比）。VM 内设 `core.autocrlf=true` 后归零
+- **`vagrant upload` 在 Windows 上把目标路径当宿主机路径**，文件被传到 `C:\Users\AD\AppData\Local\Temp`。改用共享目录传文件
+- **`data.bin` 为 0 字节不报错**：`assert(ret == 1)` 只写在 `inst.bin` 加载那段（`monitor.c:49`），`data.bin` 那段无断言。框架本就容忍空数据段，不是隐患
+
+**遗留 / 明日**
+- [ ] **别在 VM 里 `git add -A`**：万一 `autocrlf` 配置再次漂移，一次 add 就会把 404 个文件的行尾差异提交上去。git 操作统一在 Windows 侧做
+- [ ] 交叉工具链在组内其余三人机器上复现（每人跑一次 `loongarch_sc/make`）
+- [ ] 进入 P1：内存模型、`info w`、表达式求值
+- [ ] `main` 保持冻结，全部工作继续累积在 `test-zk`
