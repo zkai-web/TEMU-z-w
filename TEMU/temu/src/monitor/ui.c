@@ -1,6 +1,7 @@
 #include "monitor.h"
 #include "temu.h"
 
+#include <errno.h>
 #include <stdlib.h>
 #include <readline/readline.h>
 #include <readline/history.h>
@@ -32,6 +33,38 @@ static int cmd_c(char *args) {
 	return 0;
 }
 
+static int cmd_si(char *args) {
+	char *count = args == NULL ? NULL : strtok(args, " \t");
+	if(count == NULL) {
+		cpu_exec(1);
+		return 0;
+	}
+
+	char *end;
+	errno = 0;
+	unsigned long steps = strtoul(count, &end, 10);
+	if(count[0] < '0' || count[0] > '9' || *end != '\0' ||
+			errno == ERANGE || steps == 0 || steps > UINT32_MAX ||
+			strtok(NULL, " \t") != NULL) {
+		printf("Usage: si [N] (N must be a positive 32-bit decimal integer)\n");
+		return 0;
+	}
+
+	cpu_exec((uint32_t)steps);
+	return 0;
+}
+
+static int cmd_info(char *args) {
+	char *subcmd = args == NULL ? NULL : strtok(args, " \t");
+	if(subcmd == NULL || strcmp(subcmd, "r") != 0 || strtok(NULL, " \t") != NULL) {
+		printf("Usage: info r\n");
+		return 0;
+	}
+
+	display_reg();
+	return 0;
+}
+
 static int cmd_q(char *args) {
 	return -1;
 }
@@ -45,6 +78,8 @@ static struct {
 } cmd_table [] = {
 	{ "help", "Display informations about all supported commands", cmd_help },
 	{ "c", "Continue the execution of the program", cmd_c },
+	{ "si", "Execute N instructions, or one if N is omitted", cmd_si },
+	{ "info", "Display program state (info r for registers)", cmd_info },
 	{ "q", "Exit TEMU", cmd_q }
 
 	/* TODO: Add more commands */
@@ -55,7 +90,7 @@ static struct {
 
 static int cmd_help(char *args) {
 	/* extract the first argument */
-	char *arg = strtok(NULL, " ");
+	char *arg = strtok(NULL, " \t");
 	int i;
 
 	if(arg == NULL) {
@@ -82,7 +117,7 @@ void ui_mainloop() {
 		char *str_end = str + strlen(str);
 
 		/* extract the first token as the command */
-		char *cmd = strtok(str, " ");
+		char *cmd = strtok(str, " \t");
 		if(cmd == NULL) { continue; }
 
 		/* treat the remaining string as the arguments,
