@@ -1,6 +1,8 @@
 #include "monitor.h"
 #include "temu.h"
+#include "expr.h"
 
+#include <errno.h>
 #include <stdlib.h>
 #include <readline/readline.h>
 #include <readline/history.h>
@@ -32,9 +34,102 @@ static int cmd_c(char *args) {
 	return 0;
 }
 
+static int cmd_si(char *args) {
+	char *count = args == NULL ? NULL : strtok(args, " \t");
+	if(count == NULL) {
+		cpu_exec(1);
+		return 0;
+	}
+
+	char *end;
+	errno = 0;
+	unsigned long steps = strtoul(count, &end, 10);
+	if(count[0] < '0' || count[0] > '9' || *end != '\0' ||
+			errno == ERANGE || steps == 0 || steps > UINT32_MAX ||
+			strtok(NULL, " \t") != NULL) {
+		printf("Usage: si [N] (N must be a positive 32-bit decimal integer)\n");
+		return 0;
+	}
+
+	cpu_exec((uint32_t)steps);
+	return 0;
+}
+
+static int cmd_info(char *args) {
+	char *subcmd = args == NULL ? NULL : strtok(args, " \t");
+	if(subcmd == NULL || strcmp(subcmd, "r") != 0 || strtok(NULL, " \t") != NULL) {
+		printf("Usage: info r\n");
+		return 0;
+	}
+
+	display_reg();
+	return 0;
+}
+
+/* x N EXPR -- examine N consecutive 4-byte words starting at EXPR.
+ * The address is masked with 0x7FFFFFFF before touching memory, exactly
+ * like cpu-exec.c does when it fetches an instruction: the highest bit of
+ * the virtual address is cleared to obtain the physical address.
+ */
+static int cmd_x(char *args) {
+	char *p = args;
+	char *end;
+	unsigned long n;
+	unsigned long i;
+	uint32_t addr;
+	bool ok = false;
+
+	if(p == NULL) {
+		printf("Usage: x N EXPR  (examine N consecutive 4-byte words)\n");
+		return 0;
+	}
+
+	while(*p == ' ' || *p == '\t') { p ++; }
+
+	errno = 0;
+	n = strtoul(p, &end, 10);
+	if(*p < '0' || *p > '9' || end == p || (*end != ' ' && *end != '\t') || errno == ERANGE ||
+			n == 0 || n > 1024) {
+		printf("Usage: x N EXPR  (N must be a decimal integer in 1..1024)\n");
+		return 0;
+	}
+
+	p = end;
+	while(*p == ' ' || *p == '\t') { p ++; }
+	if(*p == '\0') {
+		printf("Usage: x N EXPR  (missing expression)\n");
+		return 0;
+	}
+
+	addr = expr(p, &ok);
+	if(!ok) {
+		printf("Invalid expression: %s\n", p);
+		return 0;
+	}
+	uint32_t physical = addr & 0x7FFFFFFF;
+	if(physical >= HW_MEM_SIZE || n > (HW_MEM_SIZE - physical) / 4) {
+		printf("Memory range out of bounds: 0x%08x (%lu words)\n", addr, n);
+		return 0;
+	}
+
+	for(i = 0; i < n; i ++) {
+		uint32_t a = addr + (uint32_t)(i * 4);
+		if((i % 4) == 0) {
+			printf("0x%08x:", a);
+		}
+		printf(" 0x%08x", mem_read(a & 0x7FFFFFFF, 4));
+		if((i % 4) == 3 || i == n - 1) {
+			printf("\n");
+		}
+	}
+
+	return 0;
+}
+
 static int cmd_q(char *args) {
 	return -1;
 }
+
 
 static int cmd_help(char *args);
 
@@ -45,6 +140,9 @@ static struct {
 } cmd_table [] = {
 	{ "help", "Display informations about all supported commands", cmd_help },
 	{ "c", "Continue the execution of the program", cmd_c },
+	{ "si", "Execute N instructions, or one if N is omitted", cmd_si },
+	{ "info", "Display program state (info r for registers)", cmd_info },
+	{ "x", "Examine N 4-byte words of memory (x N EXPR)", cmd_x },
 	{ "q", "Exit TEMU", cmd_q }
 
 	/* TODO: Add more commands */
@@ -55,7 +153,7 @@ static struct {
 
 static int cmd_help(char *args) {
 	/* extract the first argument */
-	char *arg = strtok(NULL, " ");
+	char *arg = strtok(NULL, " \t");
 	int i;
 
 	if(arg == NULL) {
@@ -79,10 +177,19 @@ static int cmd_help(char *args) {
 void ui_mainloop() {
 	while(1) {
 		char *str = rl_gets();
-		char *str_end = str + strlen(str);
+		char *str_end;
+
+		/* Ctrl+D (EOF) makes readline return NULL; exit instead of crashing
+		 * in strlen(NULL). */
+		if(str == NULL) {
+			printf("\n");
+			return;
+		}
+
+		str_end = str + strlen(str);
 
 		/* extract the first token as the command */
-		char *cmd = strtok(str, " ");
+		char *cmd = strtok(str, " \t");
 		if(cmd == NULL) { continue; }
 
 		/* treat the remaining string as the arguments,

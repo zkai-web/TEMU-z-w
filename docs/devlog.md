@@ -45,24 +45,25 @@ git tag -a v0.3-core14 -m "必做14条指令全部通过，含 ld/st 的符号�
 git push origin --tags
 ```
 
-**规则 3：`main` 分支任何时刻都要能编译**
+**规则 3：推送前先 `make` 一遍，别把编译不过的代码推上去**
 
-提交前先 `make` 一遍，别把编译不过的代码推上去。
-
-**规则 4（团队）：只在自己的分支上提交，不直接推 `main`**
+**规则 4（团队）：只在自己的分支上提交，`main` 全程冻结**
 
 4 个人同时改 `main` 必然冲突。分支按人切：
 
 ```
-main                  ← 只接受合并，任何时刻可编译
-├── feat/A-branch     ← A：exec.c / special.c / reg.c / 分支指令 / Golden Trace
+main                  ← 【冻结】最终互检通过前不接受任何提交与合并
+├── test-zk           ← 集成分支：所有功能先汇到这里
+├── feat/jia-R2       ← 吴林锦：monitor 命令层
 ├── feat/B-alu        ← B：3r-type.c / test/
 ├── feat/C-mem        ← C：i12-type.c / i20-type.c / memory/
-└── feat/D-monitor    ← D：monitor/*（命令、表达式、监视点、GUI）
+└── feat/D-monitor    ← D：monitor/*（表达式、监视点、GUI）
 ```
 
-- 每天 **21:00** 前把分支 push 上去、开 PR，A 当天合并
-- 头文件（`include/`）是冲突重灾区：**不要私自加字段**，报给 A 统一改
+- **`main` 从 D2 起冻结**：只保留框架基线 + `v0.0-import`，不做任何合并。等最终两人交叉互检通过后，才做唯一一次 `test-zk → main` 合并
+- 日常集成分支是 **`test-zk`**：功能分支合进 `test-zk`，tag 也打在 `test-zk` 上
+- 每天 **21:00** 前把分支 push 上去、开 PR，集成人当天合并进 `test-zk`
+- 头文件（`include/`）是冲突重灾区：**不要私自加字段**，报给集成人统一改
 - 文件所有权详见 `docs/开发计划.md` 第 2.3 节，谁碰别人的文件就是违规
 
 ---
@@ -127,3 +128,197 @@ info r         # r4 最终 = 0x00000005，与手算一致
 
 **下一步**
 上述四项全绿后打 `v0.1-env`，然后进入 P1（内存模型 + 寄存器 + `si`）。
+
+### D1 · 2026-12-07 · R2 首批（吴林锦）· 分支 `feat/jia-R2`
+
+**今日目标**
+补齐 `si [N]` 与 `info r`，让 TEMU 具备最基本的单步调试能力。
+
+**实际完成**
+- `si [N]`：缺省执行 1 条；参数校验覆盖非数字、负数、`0`、溢出、多余参数五类非法输入
+- `info r`：显示 32 个通用寄存器与 PC
+- 顺带把 `ui.c` 里两处 `strtok(NULL, " ")` 改为 `" \t"`，支持 Tab 分隔
+- 三次独立提交：`13ed020`（si）、`9846806`（info r）、`e2517e0`（文档）
+
+**验证**
+```
+make clean && make run
+(temu) si 4
+(temu) info r          # $s0 = 0x804001ff，$pc = 0x80000010，与手算一致
+(temu) si abc          # 提示 Usage，不执行
+(temu) c               # 继续运行至陷阱
+```
+
+**踩坑**
+- `strtoul("5abc")` 会返回 5，必须用 `*end != '\0'` 卡住尾部垃圾字符
+- 32 位平台上 `steps > UINT32_MAX` 恒为假，只能靠 `errno == ERANGE` 兜底；64 位平台两者都需要
+
+**遗留**
+- [ ] `regfile[]` 中 `ra` / `a0` 缺 `$` 前缀，`%d` 打印无符号值会出负数
+- [ ] `rl_gets()` 返回 NULL（Ctrl+D）时 `strlen(NULL)` 段错误
+- [ ] 表达式求值、监视点尚未开始
+
+### D2 · 2026-12-08 · tag v0.1-env · 合并 R2 并修掉遗留（朱凯）
+
+**今日目标**
+把 R2 首批并入 `test-zk`，清掉审核时发现的两处缺陷。
+
+**实际完成**
+- `test-zk` 先同步 `main`（删除 `git-setup.sh`），再 `--no-ff` 合并 `feat/jia-R2`，保留三个原始提交
+- 修复 `ui_mainloop()`：`rl_gets()` 返回 NULL 时打印换行并正常退出，不再段错误
+- 修复 `display_reg()`：`regfile[]` 补齐 `$` 前缀，输出改用 `%u`
+
+**验证**
+```
+make clean && make run
+(temu) info r          # 32 个寄存器名统一带 $，值不再出现负数
+(temu) si 1
+Ctrl+D                 # 正常退出，无段错误
+```
+
+**遗留 / 明日**
+- [ ] 交叉工具链在组内其他成员机器上复现
+- [ ] 进入 P1：内存模型、`info w`、表达式求值
+
+### D3 · 2026-12-08 · tag v0.2-env · 真实构建环境 + LA32 交叉工具链打通（朱凯）
+
+**今日目标**
+把"能编译"从静态推断变成真跑通：搭出 Linux 构建环境，装上课程指定的 LA32 交叉工具链，用真实的 `.S` 测试程序端到端验证仿真器。
+
+**实际完成**
+
+1) Windows 侧先做一次快速验证（不依赖 WSL）
+- 本机 MinGW gcc 8.1.0 缺 `readline` 与 POSIX `regex.h`，在仓库外造桩件（`readline` 用 `fgets` 顶替、`regex` 恒不匹配），**仅用于验证构建，未进仓库**
+- 14 个源文件全部通过 `-Wall -Werror` 并链接成功
+- 手工编码 4 条 LA32 指令（`lu12i.w` / `ori` / `or` / trap）验证单步、寄存器、陷阱，结果与预期一致
+
+2) 搭真实 Linux 环境（VirtualBox 7.2 + Vagrant）
+- `ubuntu/jammy64`（Ubuntu 22.04 LTS），2 核 2 GB，共享目录 `C:\D\下载\实验\数字设计\TEMU` → `/temu`
+- 依赖：`build-essential`（gcc 11.4.0）、`libreadline-dev`、`git`、`binutils`
+- `make` 一次通过，`-lreadline` 真实链接成功，产物 `build/temu`
+
+3) 安装 LA32 交叉工具链
+- 来源：智慧树 → 实验工具 → `loongarch32r-linux-gnusf-2022-05-20-x86.zip`（内含同名 tar.gz + 安装配置文档）
+- 安装到 `/opt/la32`，PATH 写入 `/etc/profile.d/la32.sh`
+- 版本：**gcc 8.3.0**，target `loongarch32r-linux-gnusf`，binutils 2.31.1，emulation `elf32loongarch`
+- 冒烟测试：`nop` → `03400000`（`andi $r0,$r0,0x0`，LoongArch 标准 NOP 编码）
+- 架构为 **x86-64 ELF**，不需要补 `libc6:i386`
+
+4) `logic.S` 端到端跑通
+- `cd TEMU/loongarch_sc && make` → `inst.bin`（20 B）、`data.bin`（0 B）
+- `cd .. && make run` 执行 `si 4` → `info r` → `c`
+
+**验证**
+```
+cd /temu/TEMU/loongarch_sc && make && cd ..
+printf 'si 4\ninfo r\nc\nq\n' | ./build/temu inst.bin
+```
+输出：
+```
+   0:  15 00 80 04   lu12i.w  $a0,  0x80400
+   4:  03 84 00 85   ori      $a1,  $a0,  0x100
+   8:  03 83 fc 0c   ori      $t0,  $zero,  0x0ff
+   c:  00 15 30 b7   or       $s0,  $a1,  $t0
+
+$a0  0x80400000   $a1  0x80400100   $t0  0x000000ff   $s0  0x804001ff
+
+temu: HIT GOOD TRAP at $pc = 0x80000010
+```
+`$s0 = 0x804001ff` 与 D1 记录的数字**完全一致**，队友那批工作经独立环境复核成立。
+
+**踩坑**
+- **`ubuntu/netproj` box 不可用**：2021 年打包的网络实验客户端，老内核在 VirtualBox 7.2 下直接 RCU stall（`rcu_sched detected stalls on CPUs/tasks`，启动日志停在 6 秒）。换官方 `ubuntu/jammy64` 解决
+- **VM 里 `git status` 报 404 个文件被修改**：看着像代码被动过，实为行尾符差异 —— 宿主机 `core.autocrlf=true`（磁盘 CRLF、index LF），VM 默认 `false`（拿 CRLF 直接比）。VM 内设 `core.autocrlf=true` 后归零
+- **`vagrant upload` 在 Windows 上把目标路径当宿主机路径**，文件被传到 `C:\Users\AD\AppData\Local\Temp`。改用共享目录传文件
+- **`data.bin` 为 0 字节不报错**：`assert(ret == 1)` 只写在 `inst.bin` 加载那段（`monitor.c:49`），`data.bin` 那段无断言。框架本就容忍空数据段，不是隐患
+
+**遗留 / 明日**
+- [ ] **别在 VM 里 `git add -A`**：万一 `autocrlf` 配置再次漂移，一次 add 就会把 404 个文件的行尾差异提交上去。git 操作统一在 Windows 侧做
+- [ ] 交叉工具链在组内其余三人机器上复现（每人跑一次 `loongarch_sc/make`）
+- [ ] 进入 P1：内存模型、`info w`、表达式求值
+- [ ] `main` 保持冻结，全部工作继续累积在 `test-zk`
+
+### D4 · 2026-12-11 · tag v0.3-expr · 表达式求值 + x 扫描内存 + 三条指令（朱凯）
+
+**今日目标**
+把 monitor 层最缺的一块补上：让 TEMU 能算表达式，并用它扫描内存。选这个切入点的原因是它同时解锁两处评分项，且不依赖任何框架级改动 —— 表达式求值（15 分）本身，以及 `x N EXPR`（单步/寄存器/扫描内存 15 分的最后一块）。
+
+**实际完成**
+
+1) `temu/src/monitor/expr.c` —— 从空壳写成完整实现
+- 词法：15 条正则规则，覆盖十进制/十六进制数字、寄存器名、`+ - * /`、`== !=`、`&& || !`、括号
+- 规则顺序按「长的在前」排列：`0x` 十六进制必须先于十进制，`!=` 必须先于 `!`，否则 `0x10` 会被切成 `0` + 垃圾
+- 语法：递归下降。`find_dominant_op()` 找括号外优先级最低的二元运算符作为根；同优先级取**最右**那个，从而得到左结合（`a-b-c == (a-b)-c`）
+- 优先级由低到高：`||` → `&&` → `== !=` → `+ -` → `* /`
+- 一元前缀 `+ - !` 单独处理：`is_unary()` 判断「位于表达式开头 / 紧跟 `(` / 紧跟另一个运算符」即为一元
+- 操作数：数字支持 `0x` 十六进制与十进制（**前导 0 不当八进制**，调试器里 `010` 几乎总是指十）；寄存器支持 `$t0`…`$s8`、`$pc`，以及手册里的 `$r0`…`$r31` 别名
+
+2) `temu/src/monitor/ui.c` —— 新增 `x N EXPR`
+- 手写解析 N 与剩余表达式，不用 `strtok`（避免把表达式拆坏）
+- 每行 4 个字，地址右对齐输出
+- **地址在交给 `mem_read` 前必须 `& 0x7FFFFFFF`**，与 `cpu-exec.c:43` 取指时的做法一致
+
+3) 三条指令（全部与已有 `or` / `ori` 同构，零新逻辑）
+- `cpu/3r-type.c`：`add.w`（`rd = rj + rk`）、`xor`（`rd = rj ^ rk`）
+- `cpu/i12-type.c`：`andi`（`rd = rj & ui12`，复用 `decode_ui12_type`，无符号立即数正确）
+- `cpu/exec.c`：`_group1_3R[0x20]=add_w`、`_group1_3R[0x2B]=xor`、`_2byte_opcode_table[0x0D]=andi`
+
+**验证**
+
+先核实编码，再写译码表 —— 用课程工具链实际汇编后 `objdump` 取机器码，不靠记忆：
+```
+loongarch32r-linux-gnusf-gcc -mabi=ilp32s -nostdinc -nostdlib -c t.S
+loongarch32r-linux-gnusf-objdump -d t.o
+   8:  03448dcd   andi    $r13,$r14,0x123   -> 10 位 opcode = 0x00D
+   c:  00103dcd   add.w   $r13,$r14,$r15   -> opcode3 = 0x20
+  10:  0015bdcd   xor     $r13,$r14,$r15   -> opcode3 = 0x2B
+```
+
+三条指令 + `x` + 表达式，在真实 Linux + 真实工具链下全部通过：
+```
+(temu) si 5
+(temu) info r
+$t0  0x12345000    $t1  0x00000678    $t2  0x12345678
+$t3  0x00000670    $t4  0x12345008    $pc  0x80000014
+
+(temu) x 7 0x80000000
+0x80000000: 0x142468ac 0x0399e00d 0x0010358e 0x037fc1cf
+0x80000010: 0x0015bdd0 0x15000011 0x80000000
+
+(temu) x 1 0x80000000+4*2          -> 0x80000008   （* 先于 +）
+(temu) x 1 (1+2)*3                 -> 0x00000009   （括号）
+(temu) x 1 1+2==3                  -> 0x00000001   （== 低于 +）
+(temu) x 1 10/3                    -> 0x00000003
+(temu) x 1 1/0                     -> division by zero / Invalid expression
+(temu) x 1 $pc                     -> 0x80000000
+```
+回归：`logic.S` 仍为 `$s0 = 0x804001ff`、`HIT GOOD TRAP at $pc = 0x80000010`，未被破坏。
+
+参数校验（7 种非法输入全部拦住）：
+```
+x / x 0 0 / x 4 / x 4abc 0 / x 2000 0  -> Usage
+x 1 0xzz   -> no match at position 1 / Invalid expression
+x 1 $bad   -> unknown register '$bad' / Invalid expression
+```
+
+**踩坑**
+- **`xor` 的 opcode3 是 `0x2B`，不是 `0x29`**。`0x29` 是 `and`。这类错误写错了不会报错，只会静默算出错误结果，所以必须先 `objdump` 核对再填表
+- **`lu12i.w` 的 si20 是「有符号」20 位**，范围 −524288…524287。写 `lu12i.w $t5, 0x80000` 会直接汇编失败（`Immediate offset overflow`），要写成 `-0x80000` 才能得到 `0x80000000`
+- **`x` 的地址必须 `& 0x7FFFFFFF`**。`cpu-exec.c:43` 在取指时就把最高位清掉了，`mem_read` 收到的一直是物理地址；`x` 若直接传虚拟地址会立刻触发越界断言
+- **`make clean` 会 `rm -f *.bin`**，把 `inst.bin` / `data.bin` 一起删掉。而 `load_entry()` 只从**当前工作目录**读这两个文件（不认 `argv[1]` 的路径），所以跑测试要保证 CWD 里有这两个文件
+
+**遗留**
+- [ ] **越界地址会让整个进程 abort**：`x 1 -1` 之类会打到 `dram.c` 的 `Assert(addr < HW_MEM_SIZE)` 然后 core dump，会话状态全丢。这是框架既有行为，暂不修改（改它会影响后续 CPU 交叉验证的一致性）
+- [ ] `expr.c` 里原先逐 token 打印的 `Log(...)` 已移除，否则 `x` 的输出会被十几行蓝色调试信息淹没
+- [ ] 下一步：`ld.w` / `st.w` / `ld.b` / `st.b`（需要新增 `decode_si12_type` 做符号扩展）、`info w`、监视点 `w` / `d`
+- [ ] `beq` / `bne` 仍压在后面：必须先改 `cpu-exec.c` 的 `cpu.pc += 4`，属框架级改动，需单独一个窗口 + 完整回归
+- [ ] `main` 保持冻结，本次同样只推 `test-zk`
+
+### 2026-12-11 · 吴林锦审核朱凯 test-zk（9d40c50）
+
+- 建立审核分支 rev-wlj，保留朱凯的开发历史与首批 si/info r 提交。
+- 复现并修复 x 越界断言、逻辑短路失效、超长 token 截断、INT32_MIN 取负溢出、写 r0 后零寄存器被污染的问题。
+- 公共内存大小对齐已有 DRAM 的 512 MiB 容量，DRAM 复用公共定义。
+- 新增 31 项表达式回归和审核汇编用例，命令行脚本覆盖新指令、内存边界、非法参数、EOF 和 logic.S。
+- 实际运行 make -B build/temu DEBUG=true、带 UBSan 的 expr-regression，以及设置 CROSS_COMPILE 后的 python3 tests/review_cli.py，均通过。
+- 对接文档见 docs/对接_2026-12-11_吴林锦给朱凯.md。按本次用户授权将审核结果通过 PR 合入 main，后续两人轮流 develop/review。
