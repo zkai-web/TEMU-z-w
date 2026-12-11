@@ -88,7 +88,7 @@ static int cmd_x(char *args) {
 
 	errno = 0;
 	n = strtoul(p, &end, 10);
-	if(end == p || (*end != ' ' && *end != '\t') || errno == ERANGE ||
+	if(*p < '0' || *p > '9' || end == p || (*end != ' ' && *end != '\t') || errno == ERANGE ||
 			n == 0 || n > 1024) {
 		printf("Usage: x N EXPR  (N must be a decimal integer in 1..1024)\n");
 		return 0;
@@ -104,6 +104,11 @@ static int cmd_x(char *args) {
 	addr = expr(p, &ok);
 	if(!ok) {
 		printf("Invalid expression: %s\n", p);
+		return 0;
+	}
+	uint32_t physical = addr & 0x7FFFFFFF;
+	if(physical >= HW_MEM_SIZE || n > (HW_MEM_SIZE - physical) / 4) {
+		printf("Memory range out of bounds: 0x%08x (%lu words)\n", addr, n);
 		return 0;
 	}
 
