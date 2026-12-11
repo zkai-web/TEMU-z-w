@@ -53,6 +53,7 @@ void cpu_exec(volatile uint32_t n) {
 		/* Execute one instruction, including instruction fetch,
 		 * instruction decode, and the actual execution. */
 		exec(pc);
+		cpu.gpr[0]._32 = 0;
 
 		cpu.pc += 4;
 
