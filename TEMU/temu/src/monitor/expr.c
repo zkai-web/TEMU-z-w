@@ -5,12 +5,11 @@
  */
 #include <sys/types.h>
 #include <regex.h>
+#include <stdlib.h>
+#include <errno.h>
 
 enum {
-	NOTYPE = 256, EQ
-
-	/* TODO: Add more token types */
-
+	NOTYPE = 256, EQ, NEQ, AND, OR, NOT, NUM, REG
 };
 
 static struct rule {
@@ -18,13 +17,26 @@ static struct rule {
 	int token_type;
 } rules[] = {
 
-	/* TODO: Add more rules.
-	 * Pay attention to the precedence level of different rules.
+	/* Order matters: the first rule that matches at the current position wins,
+	 * so longer operators (==, !=, ||, &&) and hex numbers must come before
+	 * their shorter prefixes (=, !, |, &, decimal numbers).
 	 */
 
-	{" +",	NOTYPE},				// spaces
-	{"\\+", '+'},					// plus
-	{"==", EQ}						// equal
+	{"[ \t]+",		NOTYPE},	// spaces
+	{"0[xX][0-9a-fA-F]+",	NUM},		// hex number, e.g. 0x80000000
+	{"[0-9]+",		NUM},		// decimal number
+	{"\\$[a-zA-Z0-9]+",	REG},		// register, e.g. $t0 / $pc / $r12
+	{"\\|\\|",		OR},		// logical or
+	{"&&",			AND},		// logical and
+	{"==",			EQ},		// equal
+	{"!=",			NEQ},		// not equal
+	{"!",			NOT},		// logical not
+	{"\\+",			'+'},		// plus
+	{"-",			'-'},		// minus
+	{"\\*",			'*'},		// multiply
+	{"/",			'/'},		// divide
+	{"\\(",			'('},		// left parenthesis
+	{"\\)",			')'}		// right parenthesis
 };
 
 #define NR_REGEX (sizeof(rules) / sizeof(rules[0]) )
@@ -48,19 +60,22 @@ void init_regex() {
 	}
 }
 
+#define MAX_TOKEN 32
+#define MAX_TOKEN_STR 32
+
 typedef struct token {
 	int type;
-	char str[32];
+	char str[MAX_TOKEN_STR];
 } Token;
 
-Token tokens[32];
+Token tokens[MAX_TOKEN];
 int nr_token;
 
 static bool make_token(char *e) {
 	int position = 0;
 	int i;
 	regmatch_t pmatch;
-	
+
 	nr_token = 0;
 
 	while(e[position] != '\0') {
@@ -70,16 +85,25 @@ static bool make_token(char *e) {
 				char *substr_start = e + position;
 				int substr_len = pmatch.rm_eo;
 
-				Log("match rules[%d] = \"%s\" at position %d with len %d: %.*s", i, rules[i].regex, position, substr_len, substr_len, substr_start);
 				position += substr_len;
 
-				/* TODO: Now a new token is recognized with rules[i]. Add codes
-				 * to record the token in the array `tokens'. For certain types
-				 * of tokens, some extra actions should be performed.
-				 */
-
 				switch(rules[i].token_type) {
-					default: panic("please implement me");
+					case NOTYPE:
+						/* whitespace: nothing to record */
+						break;
+					default:
+						if(nr_token >= MAX_TOKEN) {
+							printf("expression too complex: more than %d tokens\n", MAX_TOKEN);
+							return false;
+						}
+						if(substr_len > MAX_TOKEN_STR - 1) {
+							substr_len = MAX_TOKEN_STR - 1;
+						}
+						tokens[nr_token].type = rules[i].token_type;
+						memcpy(tokens[nr_token].str, substr_start, substr_len);
+						tokens[nr_token].str[substr_len] = '\0';
+						nr_token ++;
+						break;
 				}
 
 				break;
@@ -92,17 +116,276 @@ static bool make_token(char *e) {
 		}
 	}
 
-	return true; 
+	return true;
+}
+
+/* Parse a numeric literal: 0x-prefixed hex, otherwise decimal.
+ * A leading zero does NOT mean octal here -- a debugger user typing 010
+ * almost always means ten, not eight.
+ */
+static bool parse_num(const char *s, uint32_t *out) {
+	const char *p = s;
+	int base = 10;
+	char *end;
+	unsigned long v;
+
+	if(p[0] == '0' && (p[1] == 'x' || p[1] == 'X')) {
+		base = 16;
+		p += 2;
+		if(*p == '\0') {
+			return false;
+		}
+	}
+
+	errno = 0;
+	v = strtoul(p, &end, base);
+	if(end == p || *end != '\0' || errno == ERANGE) {
+		return false;
+	}
+	if(v > 0xFFFFFFFFul) {
+		printf("number 0x%lx does not fit in 32 bits\n", v);
+		return false;
+	}
+
+	*out = (uint32_t)v;
+	return true;
+}
+
+/* Resolve a register token to its current value.
+ * Accepts the names in regfile[] ($t0 .. $s8), plus $pc and the raw
+ * $r0 .. $r31 aliases used by the LoongArch manual.
+ */
+static bool reg_value(const char *name, uint32_t *out) {
+	int i;
+
+	if(strcmp(name, "$pc") == 0) {
+		*out = cpu.pc;
+		return true;
+	}
+
+	if((name[1] == 'r' || name[1] == 'R') && name[2] != '\0') {
+		char *end;
+		long idx;
+
+		errno = 0;
+		idx = strtol(name + 2, &end, 10);
+		if(errno != ERANGE && *end == '\0' && idx >= 0 && idx < 32) {
+			*out = cpu.gpr[idx]._32;
+			return true;
+		}
+	}
+
+	for(i = 0; i < 32; i ++) {
+		if(strcmp(name, regfile[i]) == 0) {
+			*out = cpu.gpr[i]._32;
+			return true;
+		}
+	}
+
+	return false;
+}
+
+static bool token_value(int i, uint32_t *out) {
+	switch(tokens[i].type) {
+		case NUM:
+			return parse_num(tokens[i].str, out);
+		case REG:
+			return reg_value(tokens[i].str, out);
+		default:
+			return false;
+	}
+}
+
+/* Binding power of a binary operator; 0 means "not a binary operator". */
+static int precedence(int type) {
+	switch(type) {
+		case OR:			return 1;
+		case AND:			return 2;
+		case EQ: case NEQ:		return 3;
+		case '+': case '-':		return 4;
+		case '*': case '/':		return 5;
+		default:			return 0;
+	}
+}
+
+/* Is the operator at index i a unary prefix (+x / -x / !x) rather than binary? */
+static bool is_unary(int i, int p) {
+	int t = tokens[i].type;
+
+	if(t != '+' && t != '-' && t != NOT) {
+		return false;
+	}
+	if(i == p) {
+		return true;
+	}
+	if(tokens[i - 1].type == '(' || tokens[i - 1].type == NOT) {
+		return true;
+	}
+	return precedence(tokens[i - 1].type) > 0;
+}
+
+/* Find the root operator of tokens[p..q]: the binary operator with the
+ * lowest precedence outside any parentheses. On a tie we take the RIGHTMOST
+ * one, which makes the operators left-associative (a-b-c == (a-b)-c).
+ */
+static int find_dominant_op(int p, int q) {
+	int i;
+	int level = 0;
+	int ret = -1;
+	int best = 100;
+
+	for(i = p; i <= q; i ++) {
+		int t = tokens[i].type;
+		int prec;
+
+		if(t == '(') { level ++; continue; }
+		if(t == ')') { level --; continue; }
+		if(level != 0) { continue; }
+		if(is_unary(i, p)) { continue; }
+
+		prec = precedence(t);
+		if(prec == 0) { continue; }
+
+		if(prec <= best) {
+			best = prec;
+			ret = i;
+		}
+	}
+
+	return ret;
+}
+
+/* True when tokens[p..q] is exactly one pair of matching parentheses. */
+static bool check_parentheses(int p, int q) {
+	int i;
+	int level = 0;
+
+	if(tokens[p].type != '(' || tokens[q].type != ')') {
+		return false;
+	}
+
+	for(i = p; i <= q; i ++) {
+		if(tokens[i].type == '(') {
+			level ++;
+		}
+		else if(tokens[i].type == ')') {
+			level --;
+			if(level == 0) {
+				/* the opening paren closes before q -> not a single pair */
+				return i == q;
+			}
+		}
+	}
+
+	return false;
+}
+
+static uint32_t eval(int p, int q, bool *success) {
+	int op;
+	int t;
+
+	if(p > q) {
+		*success = false;
+		return 0;
+	}
+
+	if(check_parentheses(p, q)) {
+		return eval(p + 1, q - 1, success);
+	}
+
+	op = find_dominant_op(p, q);
+
+	if(op == -1) {
+		uint32_t v;
+
+		if(p == q) {
+			if(!token_value(p, &v)) {
+				if(tokens[p].type == REG) {
+					printf("unknown register '%s'\n", tokens[p].str);
+				} else {
+					printf("invalid operand '%s'\n", tokens[p].str);
+				}
+				*success = false;
+				return 0;
+			}
+			return v;
+		}
+
+		/* must be a unary prefix operator */
+		t = tokens[p].type;
+		if(t != '+' && t != '-' && t != NOT) {
+			printf("invalid expression near '%s'\n", tokens[p].str);
+			*success = false;
+			return 0;
+		}
+
+		v = eval(p + 1, q, success);
+		if(!*success) {
+			return 0;
+		}
+
+		if(t == '-') {
+			return (uint32_t)(-(int32_t)v);
+		}
+		if(t == NOT) {
+			return (v == 0) ? 1 : 0;
+		}
+		return v;
+	}
+
+	{
+		uint32_t v1 = eval(p, op - 1, success);
+		uint32_t v2;
+
+		if(!*success) {
+			return 0;
+		}
+
+		v2 = eval(op + 1, q, success);
+		if(!*success) {
+			return 0;
+		}
+
+		switch(tokens[op].type) {
+			case '+':	return v1 + v2;
+			case '-':	return v1 - v2;
+			case '*':	return v1 * v2;
+			case '/':
+				if(v2 == 0) {
+					printf("division by zero\n");
+					*success = false;
+					return 0;
+				}
+				return v1 / v2;
+			case EQ:	return (v1 == v2) ? 1 : 0;
+			case NEQ:	return (v1 != v2) ? 1 : 0;
+			case AND:	return ((v1 != 0) && (v2 != 0)) ? 1 : 0;
+			case OR:	return ((v1 != 0) || (v2 != 0)) ? 1 : 0;
+			default:
+				*success = false;
+				return 0;
+		}
+	}
 }
 
 uint32_t expr(char *e, bool *success) {
+	uint32_t val;
+
 	if(!make_token(e)) {
 		*success = false;
 		return 0;
 	}
 
-	/* TODO: Insert codes to evaluate the expression. */
-	panic("please implement me");
-	return 0;
-}
+	if(nr_token == 0) {
+		*success = false;
+		return 0;
+	}
 
+	*success = true;
+	val = eval(0, nr_token - 1, success);
+	if(!*success) {
+		return 0;
+	}
+
+	return val;
+}

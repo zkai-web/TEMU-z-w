@@ -28,3 +28,12 @@ make_helper(ori) {
 	sprintf(assembly, "ori\t%s,\t%s,\t0x%03x", REG_NAME(op_dest->reg), REG_NAME(op_src1->reg), op_src2->imm);
 }
 
+/* andi uses the same zero-extended 12-bit immediate as ori, so the unsigned
+ * decoder is correct here -- do NOT reuse it for addi.w, which is signed. */
+make_helper(andi) {
+
+	decode_ui12_type(instr);
+	reg_w(op_dest->reg) = op_src1->val & op_src2->val;
+	sprintf(assembly, "andi\t%s,\t%s,\t0x%03x", REG_NAME(op_dest->reg), REG_NAME(op_src1->reg), op_src2->imm);
+}
+

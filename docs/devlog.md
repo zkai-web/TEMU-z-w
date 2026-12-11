@@ -237,3 +237,79 @@ temu: HIT GOOD TRAP at $pc = 0x80000010
 - [ ] 交叉工具链在组内其余三人机器上复现（每人跑一次 `loongarch_sc/make`）
 - [ ] 进入 P1：内存模型、`info w`、表达式求值
 - [ ] `main` 保持冻结，全部工作继续累积在 `test-zk`
+
+### D4 · 2026-12-11 · tag v0.3-expr · 表达式求值 + x 扫描内存 + 三条指令（朱凯）
+
+**今日目标**
+把 monitor 层最缺的一块补上：让 TEMU 能算表达式，并用它扫描内存。选这个切入点的原因是它同时解锁两处评分项，且不依赖任何框架级改动 —— 表达式求值（15 分）本身，以及 `x N EXPR`（单步/寄存器/扫描内存 15 分的最后一块）。
+
+**实际完成**
+
+1) `temu/src/monitor/expr.c` —— 从空壳写成完整实现
+- 词法：15 条正则规则，覆盖十进制/十六进制数字、寄存器名、`+ - * /`、`== !=`、`&& || !`、括号
+- 规则顺序按「长的在前」排列：`0x` 十六进制必须先于十进制，`!=` 必须先于 `!`，否则 `0x10` 会被切成 `0` + 垃圾
+- 语法：递归下降。`find_dominant_op()` 找括号外优先级最低的二元运算符作为根；同优先级取**最右**那个，从而得到左结合（`a-b-c == (a-b)-c`）
+- 优先级由低到高：`||` → `&&` → `== !=` → `+ -` → `* /`
+- 一元前缀 `+ - !` 单独处理：`is_unary()` 判断「位于表达式开头 / 紧跟 `(` / 紧跟另一个运算符」即为一元
+- 操作数：数字支持 `0x` 十六进制与十进制（**前导 0 不当八进制**，调试器里 `010` 几乎总是指十）；寄存器支持 `$t0`…`$s8`、`$pc`，以及手册里的 `$r0`…`$r31` 别名
+
+2) `temu/src/monitor/ui.c` —— 新增 `x N EXPR`
+- 手写解析 N 与剩余表达式，不用 `strtok`（避免把表达式拆坏）
+- 每行 4 个字，地址右对齐输出
+- **地址在交给 `mem_read` 前必须 `& 0x7FFFFFFF`**，与 `cpu-exec.c:43` 取指时的做法一致
+
+3) 三条指令（全部与已有 `or` / `ori` 同构，零新逻辑）
+- `cpu/3r-type.c`：`add.w`（`rd = rj + rk`）、`xor`（`rd = rj ^ rk`）
+- `cpu/i12-type.c`：`andi`（`rd = rj & ui12`，复用 `decode_ui12_type`，无符号立即数正确）
+- `cpu/exec.c`：`_group1_3R[0x20]=add_w`、`_group1_3R[0x2B]=xor`、`_2byte_opcode_table[0x0D]=andi`
+
+**验证**
+
+先核实编码，再写译码表 —— 用课程工具链实际汇编后 `objdump` 取机器码，不靠记忆：
+```
+loongarch32r-linux-gnusf-gcc -mabi=ilp32s -nostdinc -nostdlib -c t.S
+loongarch32r-linux-gnusf-objdump -d t.o
+   8:  03448dcd   andi    $r13,$r14,0x123   -> 10 位 opcode = 0x00D
+   c:  00103dcd   add.w   $r13,$r14,$r15   -> opcode3 = 0x20
+  10:  0015bdcd   xor     $r13,$r14,$r15   -> opcode3 = 0x2B
+```
+
+三条指令 + `x` + 表达式，在真实 Linux + 真实工具链下全部通过：
+```
+(temu) si 5
+(temu) info r
+$t0  0x12345000    $t1  0x00000678    $t2  0x12345678
+$t3  0x00000670    $t4  0x12345008    $pc  0x80000014
+
+(temu) x 7 0x80000000
+0x80000000: 0x142468ac 0x0399e00d 0x0010358e 0x037fc1cf
+0x80000010: 0x0015bdd0 0x15000011 0x80000000
+
+(temu) x 1 0x80000000+4*2          -> 0x80000008   （* 先于 +）
+(temu) x 1 (1+2)*3                 -> 0x00000009   （括号）
+(temu) x 1 1+2==3                  -> 0x00000001   （== 低于 +）
+(temu) x 1 10/3                    -> 0x00000003
+(temu) x 1 1/0                     -> division by zero / Invalid expression
+(temu) x 1 $pc                     -> 0x80000000
+```
+回归：`logic.S` 仍为 `$s0 = 0x804001ff`、`HIT GOOD TRAP at $pc = 0x80000010`，未被破坏。
+
+参数校验（7 种非法输入全部拦住）：
+```
+x / x 0 0 / x 4 / x 4abc 0 / x 2000 0  -> Usage
+x 1 0xzz   -> no match at position 1 / Invalid expression
+x 1 $bad   -> unknown register '$bad' / Invalid expression
+```
+
+**踩坑**
+- **`xor` 的 opcode3 是 `0x2B`，不是 `0x29`**。`0x29` 是 `and`。这类错误写错了不会报错，只会静默算出错误结果，所以必须先 `objdump` 核对再填表
+- **`lu12i.w` 的 si20 是「有符号」20 位**，范围 −524288…524287。写 `lu12i.w $t5, 0x80000` 会直接汇编失败（`Immediate offset overflow`），要写成 `-0x80000` 才能得到 `0x80000000`
+- **`x` 的地址必须 `& 0x7FFFFFFF`**。`cpu-exec.c:43` 在取指时就把最高位清掉了，`mem_read` 收到的一直是物理地址；`x` 若直接传虚拟地址会立刻触发越界断言
+- **`make clean` 会 `rm -f *.bin`**，把 `inst.bin` / `data.bin` 一起删掉。而 `load_entry()` 只从**当前工作目录**读这两个文件（不认 `argv[1]` 的路径），所以跑测试要保证 CWD 里有这两个文件
+
+**遗留**
+- [ ] **越界地址会让整个进程 abort**：`x 1 -1` 之类会打到 `dram.c` 的 `Assert(addr < HW_MEM_SIZE)` 然后 core dump，会话状态全丢。这是框架既有行为，暂不修改（改它会影响后续 CPU 交叉验证的一致性）
+- [ ] `expr.c` 里原先逐 token 打印的 `Log(...)` 已移除，否则 `x` 的输出会被十几行蓝色调试信息淹没
+- [ ] 下一步：`ld.w` / `st.w` / `ld.b` / `st.b`（需要新增 `decode_si12_type` 做符号扩展）、`info w`、监视点 `w` / `d`
+- [ ] `beq` / `bne` 仍压在后面：必须先改 `cpu-exec.c` 的 `cpu.pc += 4`，属框架级改动，需单独一个窗口 + 完整回归
+- [ ] `main` 保持冻结，本次同样只推 `test-zk`

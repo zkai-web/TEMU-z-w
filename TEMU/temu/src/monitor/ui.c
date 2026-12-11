@@ -1,5 +1,6 @@
 #include "monitor.h"
 #include "temu.h"
+#include "expr.h"
 
 #include <errno.h>
 #include <stdlib.h>
@@ -65,9 +66,65 @@ static int cmd_info(char *args) {
 	return 0;
 }
 
+/* x N EXPR -- examine N consecutive 4-byte words starting at EXPR.
+ * The address is masked with 0x7FFFFFFF before touching memory, exactly
+ * like cpu-exec.c does when it fetches an instruction: the highest bit of
+ * the virtual address is cleared to obtain the physical address.
+ */
+static int cmd_x(char *args) {
+	char *p = args;
+	char *end;
+	unsigned long n;
+	unsigned long i;
+	uint32_t addr;
+	bool ok = false;
+
+	if(p == NULL) {
+		printf("Usage: x N EXPR  (examine N consecutive 4-byte words)\n");
+		return 0;
+	}
+
+	while(*p == ' ' || *p == '\t') { p ++; }
+
+	errno = 0;
+	n = strtoul(p, &end, 10);
+	if(end == p || (*end != ' ' && *end != '\t') || errno == ERANGE ||
+			n == 0 || n > 1024) {
+		printf("Usage: x N EXPR  (N must be a decimal integer in 1..1024)\n");
+		return 0;
+	}
+
+	p = end;
+	while(*p == ' ' || *p == '\t') { p ++; }
+	if(*p == '\0') {
+		printf("Usage: x N EXPR  (missing expression)\n");
+		return 0;
+	}
+
+	addr = expr(p, &ok);
+	if(!ok) {
+		printf("Invalid expression: %s\n", p);
+		return 0;
+	}
+
+	for(i = 0; i < n; i ++) {
+		uint32_t a = addr + (uint32_t)(i * 4);
+		if((i % 4) == 0) {
+			printf("0x%08x:", a);
+		}
+		printf(" 0x%08x", mem_read(a & 0x7FFFFFFF, 4));
+		if((i % 4) == 3 || i == n - 1) {
+			printf("\n");
+		}
+	}
+
+	return 0;
+}
+
 static int cmd_q(char *args) {
 	return -1;
 }
+
 
 static int cmd_help(char *args);
 
@@ -80,6 +137,7 @@ static struct {
 	{ "c", "Continue the execution of the program", cmd_c },
 	{ "si", "Execute N instructions, or one if N is omitted", cmd_si },
 	{ "info", "Display program state (info r for registers)", cmd_info },
+	{ "x", "Examine N 4-byte words of memory (x N EXPR)", cmd_x },
 	{ "q", "Exit TEMU", cmd_q }
 
 	/* TODO: Add more commands */
