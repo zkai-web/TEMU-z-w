@@ -97,7 +97,8 @@ static bool make_token(char *e) {
 							return false;
 						}
 						if(substr_len > MAX_TOKEN_STR - 1) {
-							substr_len = MAX_TOKEN_STR - 1;
+							printf("expression token exceeds %d characters\n", MAX_TOKEN_STR - 1);
+							return false;
 						}
 						tokens[nr_token].type = rules[i].token_type;
 						memcpy(tokens[nr_token].str, substr_start, substr_len);
@@ -280,7 +281,7 @@ static bool check_parentheses(int p, int q) {
 	return false;
 }
 
-static uint32_t eval(int p, int q, bool *success) {
+static uint32_t eval(int p, int q, bool *success, bool evaluate) {
 	int op;
 	int t;
 
@@ -290,7 +291,7 @@ static uint32_t eval(int p, int q, bool *success) {
 	}
 
 	if(check_parentheses(p, q)) {
-		return eval(p + 1, q - 1, success);
+		return eval(p + 1, q - 1, success, evaluate);
 	}
 
 	op = find_dominant_op(p, q);
@@ -319,13 +320,13 @@ static uint32_t eval(int p, int q, bool *success) {
 			return 0;
 		}
 
-		v = eval(p + 1, q, success);
+		v = eval(p + 1, q, success, evaluate);
 		if(!*success) {
 			return 0;
 		}
 
 		if(t == '-') {
-			return (uint32_t)(-(int32_t)v);
+			return 0u - v;
 		}
 		if(t == NOT) {
 			return (v == 0) ? 1 : 0;
@@ -334,15 +335,24 @@ static uint32_t eval(int p, int q, bool *success) {
 	}
 
 	{
-		uint32_t v1 = eval(p, op - 1, success);
+		uint32_t v1 = eval(p, op - 1, success, evaluate);
 		uint32_t v2;
+		bool evaluate_right = evaluate;
 
 		if(!*success) {
 			return 0;
 		}
 
-		v2 = eval(op + 1, q, success);
+		/* Parse the skipped operand too, so malformed expressions still fail. */
+		if((tokens[op].type == AND && v1 == 0) ||
+				(tokens[op].type == OR && v1 != 0)) {
+			evaluate_right = false;
+		}
+		v2 = eval(op + 1, q, success, evaluate_right);
 		if(!*success) {
+			return 0;
+		}
+		if(!evaluate) {
 			return 0;
 		}
 
@@ -382,7 +392,7 @@ uint32_t expr(char *e, bool *success) {
 	}
 
 	*success = true;
-	val = eval(0, nr_token - 1, success);
+	val = eval(0, nr_token - 1, success, true);
 	if(!*success) {
 		return 0;
 	}
