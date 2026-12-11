@@ -313,3 +313,12 @@ x 1 $bad   -> unknown register '$bad' / Invalid expression
 - [ ] 下一步：`ld.w` / `st.w` / `ld.b` / `st.b`（需要新增 `decode_si12_type` 做符号扩展）、`info w`、监视点 `w` / `d`
 - [ ] `beq` / `bne` 仍压在后面：必须先改 `cpu-exec.c` 的 `cpu.pc += 4`，属框架级改动，需单独一个窗口 + 完整回归
 - [ ] `main` 保持冻结，本次同样只推 `test-zk`
+
+### 2026-12-11 · 吴林锦审核朱凯 test-zk（9d40c50）
+
+- 建立审核分支 rev-wlj，保留朱凯的开发历史与首批 si/info r 提交。
+- 复现并修复 x 越界断言、逻辑短路失效、超长 token 截断、INT32_MIN 取负溢出、写 r0 后零寄存器被污染的问题。
+- 公共内存大小对齐已有 DRAM 的 512 MiB 容量，DRAM 复用公共定义。
+- 新增 31 项表达式回归和审核汇编用例，命令行脚本覆盖新指令、内存边界、非法参数、EOF 和 logic.S。
+- 实际运行 make -B build/temu DEBUG=true、带 UBSan 的 expr-regression，以及设置 CROSS_COMPILE 后的 python3 tests/review_cli.py，均通过。
+- 对接文档见 docs/对接_2026-12-11_吴林锦给朱凯.md。按本次用户授权将审核结果通过 PR 合入 main，后续两人轮流 develop/review。
