@@ -1,6 +1,7 @@
 #include "monitor.h"
 #include "temu.h"
 #include "expr.h"
+#include "watchpoint.h"
 
 #include <errno.h>
 #include <stdlib.h>
@@ -57,12 +58,60 @@ static int cmd_si(char *args) {
 
 static int cmd_info(char *args) {
 	char *subcmd = args == NULL ? NULL : strtok(args, " \t");
-	if(subcmd == NULL || strcmp(subcmd, "r") != 0 || strtok(NULL, " \t") != NULL) {
-		printf("Usage: info r\n");
+	if(subcmd == NULL || (strcmp(subcmd, "r") != 0 && strcmp(subcmd, "w") != 0) ||
+			strtok(NULL, " \t") != NULL) {
+		printf("Usage: info r|w\n");
 		return 0;
 	}
 
-	display_reg();
+	if(strcmp(subcmd, "r") == 0) {
+		display_reg();
+	} else {
+		display_watchpoints();
+	}
+	return 0;
+}
+
+static int cmd_p(char *args) {
+	if(args != NULL) {
+		while(*args == ' ' || *args == '\t') { args ++; }
+	}
+	if(args == NULL || *args == '\0') {
+		printf("Usage: p EXPR\n");
+		return 0;
+	}
+
+	bool ok = false;
+	uint32_t value = expr(args, &ok);
+	if(ok) {
+		printf("%u (0x%08x)\n", value, value);
+	} else {
+		printf("Invalid expression: %s\n", args);
+	}
+	return 0;
+}
+
+static int cmd_w(char *args) {
+	create_watchpoint(args);
+	return 0;
+}
+
+static int cmd_d(char *args) {
+	char *number = args == NULL ? NULL : strtok(args, " \t");
+	if(number == NULL) {
+		printf("Usage: d N (N must be a decimal integer in 0..%d)\n", NR_WP - 1);
+		return 0;
+	}
+
+	char *end;
+	errno = 0;
+	unsigned long no = strtoul(number, &end, 10);
+	if(number[0] < '0' || number[0] > '9' || *end != '\0' ||
+			errno == ERANGE || no >= NR_WP || strtok(NULL, " \t") != NULL) {
+		printf("Usage: d N (N must be a decimal integer in 0..%d)\n", NR_WP - 1);
+		return 0;
+	}
+	delete_watchpoint((int)no);
 	return 0;
 }
 
@@ -141,12 +190,12 @@ static struct {
 	{ "help", "Display informations about all supported commands", cmd_help },
 	{ "c", "Continue the execution of the program", cmd_c },
 	{ "si", "Execute N instructions, or one if N is omitted", cmd_si },
-	{ "info", "Display program state (info r for registers)", cmd_info },
+	{ "info", "Display registers (info r) or watchpoints (info w)", cmd_info },
+	{ "p", "Print an expression in decimal and hexadecimal (p EXPR)", cmd_p },
+	{ "w", "Stop when an expression changes (w EXPR)", cmd_w },
+	{ "d", "Delete a watchpoint by number (d N)", cmd_d },
 	{ "x", "Examine N 4-byte words of memory (x N EXPR)", cmd_x },
 	{ "q", "Exit TEMU", cmd_q }
-
-	/* TODO: Add more commands */
-
 };
 
 #define NR_CMD (sizeof(cmd_table) / sizeof(cmd_table[0]))
