@@ -313,3 +313,34 @@ x 1 $bad   -> unknown register '$bad' / Invalid expression
 - [ ] 下一步：`ld.w` / `st.w` / `ld.b` / `st.b`（需要新增 `decode_si12_type` 做符号扩展）、`info w`、监视点 `w` / `d`
 - [ ] `beq` / `bne` 仍压在后面：必须先改 `cpu-exec.c` 的 `cpu.pc += 4`，属框架级改动，需单独一个窗口 + 完整回归
 - [ ] `main` 保持冻结，本次同样只推 `test-zk`
+
+
+### D5 · 2026-12-16 · tag v0.4-mem · 访存指令四条（朱凯）
+
+**改动**
+- `temu/src/cpu/i12-type.c`
+  - 新增 `decode_si12_type`：si12（bits 21:10）符号扩展 `(int32_t)(instr << 10) >> 20`，与无符号的 `decode_ui12_type` 严格分开
+  - 新增 `ld_w` / `st_w` / `ld_b` / `st_b`：有效地址 = 基址 + 符号扩展偏移，再过 `& 0x7FFFFFFF`（与取指、`x` 命令一致）；`ld_b` 读出后 `(int32_t)(int8_t)` 符号扩展，`st_b` 只写低 8 位
+  - 新增统一入口 `ldst`：所有 load/store 的 opcode1 都是 `0x0A`，按 `(instr >> 22) & 0xF` 分发（0=`ld.b`、2=`ld.w`、4=`st.b`、6=`st.w`），其余落 `inv`
+- `temu/src/cpu/exec.c`：`opcode_table[0x0A] = ldst`
+- `temu/include/cpu/i12-type.h`：补 5 条声明
+- `loongarch_sc/src/mem.S`：访存回归用例（新增）
+
+**验证**（Ubuntu 22.04 + gcc 11.4，`-Wall -Werror` 零警告）
+- 编码经 objdump 核对：`st.w=0x298000ac`、`ld.w=0x288000ad`、`st.b=0x290004ae`、`ld.b=0x280004af`
+- `make USER_PROGRAM=mem` → `si 11` → `info r` / `x 4 0x80400100`：
+  - `$t1=0x12345678`（st.w 后 ld.w 读回）、`$t3=0xffffffab`（ld.b 负数符号扩展）、`$t4=0x00000078`、`$t5=0x1234ab78`
+  - 内存 `0x80400100: 0x1234ab78`，证明 `st.b` 只改写了 1 个字节
+  - `HIT GOOD TRAP at $pc = 0x8000002c`
+- 回归 `logic.S`：`$s0=0x804001ff`、`HIT GOOD TRAP at $pc=0x80000010`
+
+**踩坑**
+- `ld.b` 的 `mem_read` 是零扩展的，不手动符号扩展会把 `0xAB` 变成 `0x000000AB`
+- 四条指令 opcode1 相同，不能各占一个表项，必须用一个入口再按 bits 25:22 二级分发
+
+**遗留**
+- [ ] `ld.h` / `st.h` / `ld.bu` / `ld.hu`（同一入口补 case 即可）
+- [ ] `info w`、监视点 `w` / `d`（下一步，依赖 v0.3 的表达式求值）
+- [ ] `beq` / `bne` 仍需先改 `cpu-exec.c` 的 `cpu.pc += 4`
+- [ ] Golden Trace 未开始
+- [ ] `main` 保持冻结，本 tag 仍只落在 `test-zk`
