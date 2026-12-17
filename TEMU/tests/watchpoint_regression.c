@@ -95,25 +95,31 @@ int main(void) {
 	read_output(output, sizeof(output));
 	check(output[0] == '\0', "unchanged pool produces no events");
 
-	check(delete_watchpoint(31), "delete active-list head");
+	check(delete_watchpoint(31), "delete active-list tail");
 	check(delete_watchpoint(15), "delete active-list middle");
-	check(delete_watchpoint(0), "delete active-list tail");
+	check(delete_watchpoint(0), "delete active-list head");
 	check(!delete_watchpoint(0), "reject deleting an already deleted node");
 	check(!delete_watchpoint(-1), "reject negative node number");
 	check(!delete_watchpoint(NR_WP), "reject node number beyond pool");
 	read_output(output, sizeof(output));
-	check(create_watchpoint("10"), "reuse deleted tail slot");
+	check(create_watchpoint("10"), "reuse deleted head slot");
 	check(create_watchpoint("20"), "reuse deleted middle slot");
-	check(create_watchpoint("30"), "reuse deleted head slot");
+	check(create_watchpoint("30"), "reuse deleted tail slot");
 	check(!create_watchpoint("40"), "reused pool is full again");
 	read_output(output, sizeof(output));
-	check(strstr(output, "Watchpoint 0: 10 = 10 (0x0000000a)") != NULL, "tail node number reused");
+	check(strstr(output, "Watchpoint 0: 10 = 10 (0x0000000a)") != NULL, "head node number reused");
 	check(strstr(output, "Watchpoint 15: 20 = 20 (0x00000014)") != NULL, "middle node number reused");
-	check(strstr(output, "Watchpoint 31: 30 = 30 (0x0000001e)") != NULL, "head node number reused");
+	check(strstr(output, "Watchpoint 31: 30 = 30 (0x0000001e)") != NULL, "tail node number reused");
+	display_watchpoints();
+	read_output(output, sizeof(output));
+	const char *first = strstr(output, "\n  0 enabled ");
+	const char *middle = strstr(output, "\n 15 enabled ");
+	const char *last = strstr(output, "\n 31 enabled ");
+	check(first != NULL && middle != NULL && last != NULL && first < middle && middle < last,
+			"reused head, middle and tail nodes remain in ascending order");
 
 	init_wp_pool();
-	/* Fill the whole buffer: reading the previous version left the first
-	 * 254 bytes uninitialised, so strlen() read indeterminate stack memory. */
+	/* Build the maximum-length input explicitly before evaluating it. */
 	memset(long_expression, ' ', WP_EXPR_LEN - 2);
 	long_expression[WP_EXPR_LEN - 2] = '1';
 	long_expression[WP_EXPR_LEN - 1] = '\0';

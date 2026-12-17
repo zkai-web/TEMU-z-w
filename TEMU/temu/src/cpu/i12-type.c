@@ -56,21 +56,27 @@ static void decode_si12_type(uint32_t instr) {
 
 /* effective address: base + sign-extended offset, then strip the cached
  * segment bit the same way instruction fetch and the x command do. */
-static uint32_t si12_ea(void) {
-	return (op_src1->val + (uint32_t)op_src2->simm) & 0x7FFFFFFF;
+static uint32_t si12_ea(size_t len) {
+	uint32_t address = op_src1->val + (uint32_t)op_src2->simm;
+	uint32_t physical = address & 0x7FFFFFFF;
+	Assert(len != 4 || (address & 3) == 0,
+		"unaligned word access at virtual address 0x%08x", address);
+	Assert(physical < HW_MEM_SIZE && len <= HW_MEM_SIZE - physical,
+		"memory access out of bounds at virtual address 0x%08x (length %zu)", address, len);
+	return physical;
 }
 
 make_helper(ld_w) {
 
 	decode_si12_type(instr);
-	reg_w(op_dest->reg) = mem_read(si12_ea(), 4);
+	reg_w(op_dest->reg) = mem_read(si12_ea(4), 4);
 	sprintf(assembly, "ld.w\t%s,\t%s,\t%d", REG_NAME(op_dest->reg), REG_NAME(op_src1->reg), op_src2->simm);
 }
 
 make_helper(st_w) {
 
 	decode_si12_type(instr);
-	mem_write(si12_ea(), 4, reg_w(op_dest->reg));
+	mem_write(si12_ea(4), 4, reg_w(op_dest->reg));
 	sprintf(assembly, "st.w\t%s,\t%s,\t%d", REG_NAME(op_dest->reg), REG_NAME(op_src1->reg), op_src2->simm);
 }
 
@@ -78,14 +84,14 @@ make_helper(ld_b) {
 
 	decode_si12_type(instr);
 	/* mem_read zero-extends 1 byte; sign-extend it to 32 bits */
-	reg_w(op_dest->reg) = (uint32_t)(int32_t)(int8_t)mem_read(si12_ea(), 1);
+	reg_w(op_dest->reg) = (uint32_t)(int32_t)(int8_t)mem_read(si12_ea(1), 1);
 	sprintf(assembly, "ld.b\t%s,\t%s,\t%d", REG_NAME(op_dest->reg), REG_NAME(op_src1->reg), op_src2->simm);
 }
 
 make_helper(st_b) {
 
 	decode_si12_type(instr);
-	mem_write(si12_ea(), 1, reg_w(op_dest->reg) & 0xFF);
+	mem_write(si12_ea(1), 1, reg_w(op_dest->reg) & 0xFF);
 	sprintf(assembly, "st.b\t%s,\t%s,\t%d", REG_NAME(op_dest->reg), REG_NAME(op_src1->reg), op_src2->simm);
 }
 

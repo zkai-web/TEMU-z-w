@@ -2,6 +2,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <elf.h>
+#include <errno.h>
 
 /* Convert a compiled test program's .text / .data images into the two
  * $readmemh-style .coe files used by the FPGA bitstream.
@@ -46,11 +47,25 @@ int main(int argc, char* argv[])
 
 	fprintf(out, "memory_initialization_radix = 16;\n");
 	fprintf(out, "memory_initialization_vector =\n");
-	while(fread(mem, 1, 4, in) == 4) {
+	while(!ferror(out) && fread(mem, 1, 4, in) == 4) {
 		fprintf(out, "%02x%02x%02x%02x\n", mem[0], mem[1], mem[2], mem[3]);
 	}
-	fclose(in);
-	fclose(out);
+	if(ferror(in) || ferror(out)) {
+		fprintf(stderr, "convert: I/O failure converting '%s' to 'inst_rom.coe': %s\n",
+			inst_path, strerror(errno));
+		fclose(in);
+		fclose(out);
+		return 1;
+	}
+	if(fclose(in) != 0) {
+		fprintf(stderr, "convert: cannot close '%s': %s\n", inst_path, strerror(errno));
+		fclose(out);
+		return 1;
+	}
+	if(fclose(out) != 0) {
+		fprintf(stderr, "convert: cannot finish 'inst_rom.coe': %s\n", strerror(errno));
+		return 1;
+	}
 
 	in = fopen(data_path, "rb");
 	if(in == NULL) {
@@ -66,7 +81,7 @@ int main(int argc, char* argv[])
 
 	fprintf(out, "memory_initialization_radix = 16;\n");
 	fprintf(out, "memory_initialization_vector =\n");
-	while((n = (int)fread(mem, 1, 4, in)) > 0) {
+	while(!ferror(out) && (n = (int)fread(mem, 1, 4, in)) > 0) {
 		int index;
 		if(n != 4) {
 			for(index = 0; index < n; index ++) {
@@ -76,8 +91,22 @@ int main(int argc, char* argv[])
 		}
 		fprintf(out, "%02x%02x%02x%02x\n", mem[0], mem[1], mem[2], mem[3]);
 	}
-	fclose(in);
-	fclose(out);
+	if(ferror(in) || ferror(out)) {
+		fprintf(stderr, "convert: I/O failure converting '%s' to 'data_ram.coe': %s\n",
+			data_path, strerror(errno));
+		fclose(in);
+		fclose(out);
+		return 1;
+	}
+	if(fclose(in) != 0) {
+		fprintf(stderr, "convert: cannot close '%s': %s\n", data_path, strerror(errno));
+		fclose(out);
+		return 1;
+	}
+	if(fclose(out) != 0) {
+		fprintf(stderr, "convert: cannot finish 'data_ram.coe': %s\n", strerror(errno));
+		return 1;
+	}
 
 	return 0;
 }
