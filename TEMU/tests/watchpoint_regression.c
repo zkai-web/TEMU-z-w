@@ -73,11 +73,24 @@ int main(void) {
 		check(create_watchpoint("1"), "every pool slot remains available after failures");
 	}
 	check(!create_watchpoint("2"), "reject creation when pool is full");
+	check(!create_watchpoint("1/0"), "capacity check happens before expression evaluation");
 	display_watchpoints();
 	read_output(output, sizeof(output));
 	check(occurrences(output, "Watchpoint ") == NR_WP, "all 32 nodes allocated exactly once");
 	check(strstr(output, "No free watchpoints (maximum 32).") != NULL, "pool exhaustion diagnostic");
+	check(strstr(output, "division by zero") == NULL, "full pool does not evaluate the expression");
 	check(occurrences(output, "enabled") == NR_WP, "all 32 allocated nodes remain listed");
+	{
+		const char *scan = output;
+		for(int i = 0; i < NR_WP; i ++) {
+			char needle[32];
+			snprintf(needle, sizeof(needle), "\n%3d enabled ", i);
+			const char *found = strstr(scan, needle);
+			check(found != NULL, "info w lists nodes in ascending number order");
+			if(found == NULL) { break; }
+			scan = found + 1;
+		}
+	}
 	check(!check_watchpoints(0x80000000), "unchanged full pool does not pause");
 	read_output(output, sizeof(output));
 	check(output[0] == '\0', "unchanged pool produces no events");
@@ -99,8 +112,12 @@ int main(void) {
 	check(strstr(output, "Watchpoint 31: 30 = 30 (0x0000001e)") != NULL, "head node number reused");
 
 	init_wp_pool();
-	long_expression[WP_EXPR_LEN - 1] = '\0';
+	/* Fill the whole buffer: reading the previous version left the first
+	 * 254 bytes uninitialised, so strlen() read indeterminate stack memory. */
+	memset(long_expression, ' ', WP_EXPR_LEN - 2);
 	long_expression[WP_EXPR_LEN - 2] = '1';
+	long_expression[WP_EXPR_LEN - 1] = '\0';
+	check(strlen(long_expression) == WP_EXPR_LEN - 1, "maximum stored expression has expected length");
 	check(create_watchpoint(long_expression), "accept maximum stored expression length");
 	check(delete_watchpoint(0), "delete maximum-length expression");
 	cpu.gpr[4]._32 = 10;

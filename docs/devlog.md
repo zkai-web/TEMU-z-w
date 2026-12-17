@@ -336,3 +336,12 @@ x 1 $bad   -> unknown register '$bad' / Invalid expression
 - 旧计划加注历史状态，保留原文可追溯。x 越界问题已在 12 月 11 日修复；现有 pc += 4 约定继续沿用，不将旧日志待办当成当前缺陷。
 - 本轮交付为 dev-wlj → main 的待审核 PR，朱凯负责人工审核和后续合并。必做指令仍为 6/14，剩余指令、Golden Trace 和随机 3 条继续后续轮次。
 - 详细规划与命令见 docs/开发规划_2026-12-14_调试器与监视点.md、docs/对接_2026-12-14_吴林锦开发给朱凯审核.md。按不超过三天更新的要求，下次更新最晚为 12 月 17 日，届时角色按双方最新安排确定。
+
+### 2026-12-17 · 朱凯审核修复（dev-wlj）
+
+- 在 dev-wlj 最新 6e2da55 上复现验证：VM（Ubuntu 22.04/gcc 11.4）`make` 零警告，`watchpoint_cli.py` 8 组、`review_cli.py` 5 组、UBSan `expr_regression`（31 项）与 `watchpoint_regression`（201 项）全部通过；另做 363 组随机表达式差分测试（对照独立实现的 uint32 参考求值器）0 不一致，ASan+UBSan 随机命令流 500 条无诊断。功能主干无阻塞性问题，修掉 4 处边角缺陷：
+- `watchpoint.c`：满池检查提前到表达式求值之前（满池时直接报 `No free watchpoints`，不再先打印 `division by zero` 等误导性表达式错误）；活动链表按 NO 升序插入，`info w` 不再随创建/删除复用出现编号倒序。
+- `exec.c`：`make_group` 表 `0x34` 行 `item54, item54` 笔误改为 `item54, item55`（此前 opcode3=0x37 槽位被重复占位，当前全为 `inv` 无功能影响，属潜在缺陷）。
+- `loongarch_sc/convert.c`：`malloc(80)` 未初始化即 `strcat` 的未定义行为改为 `snprintf` 到栈数组并校验长度；补 `argc` 与 `fopen` 失败检查，读取循环改为 `while(fread(...)==4)` 写法。
+- `tests/watchpoint_regression.c`：`long_expression` 只写了末两字节、其余 254 字节未初始化就传给 `strlen` 的测试缺陷改为 `memset` 填满；新增满池先判容量、`info w` 升序两条断言（201 → 236 项）。
+- 修复后重跑：`make` 零警告；`watchpoint_cli.py` 8 组、`review_cli.py` 5 组全过；UBSan `watchpoint_regression` 236 项 0 失败；`convert` 在 `-Wall -Wextra` 下零警告并正常生成 `.coe`。修复提交直接推送至 `dev-wlj`，`main` 未改动。

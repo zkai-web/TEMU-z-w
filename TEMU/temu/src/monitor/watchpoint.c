@@ -28,6 +28,14 @@ bool create_watchpoint(char *expression) {
 		printf("Invalid watchpoint expression.\n");
 		return false;
 	}
+	/* Check the pool before evaluating: when all 32 slots are taken the
+	 * creation cannot succeed anyway, and evaluating first would print
+	 * misleading expression errors (e.g. division by zero) for a command
+	 * that is going to fail on capacity. */
+	if(free_ == NULL) {
+		printf("No free watchpoints (maximum %d).\n", NR_WP);
+		return false;
+	}
 	if(strlen(expression) >= WP_EXPR_LEN) {
 		printf("Watchpoint expression is too long (maximum %d characters).\n", WP_EXPR_LEN - 1);
 		return false;
@@ -37,18 +45,25 @@ bool create_watchpoint(char *expression) {
 		printf("Invalid watchpoint expression.\n");
 		return false;
 	}
-	if(free_ == NULL) {
-		printf("No free watchpoints (maximum %d).\n", NR_WP);
-		return false;
-	}
 
 	wp = free_;
 	free_ = wp->next;
 	strcpy(wp->expression, expression);
 	wp->value = value;
 	wp->enabled = true;
-	wp->next = head;
-	head = wp;
+
+	/* Keep the active list sorted by NO so `info w` always prints
+	 * watchpoints in ascending number order, regardless of when slots
+	 * were deleted and reused. */
+	{
+		WP **link = &head;
+		while(*link != NULL && (*link)->NO < wp->NO) {
+			link = &(*link)->next;
+		}
+		wp->next = *link;
+		*link = wp;
+	}
+
 	printf("Watchpoint %d: %s = %u (0x%08x)\n", wp->NO, wp->expression, wp->value, wp->value);
 	return true;
 }

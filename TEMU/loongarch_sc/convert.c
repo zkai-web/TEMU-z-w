@@ -3,49 +3,81 @@
 #include <string.h>
 #include <elf.h>
 
+/* Convert a compiled test program's .text / .data images into the two
+ * $readmemh-style .coe files used by the FPGA bitstream.
+ *
+ * Usage: convert <inst.bin> <data.bin>
+ */
 int main(int argc, char* argv[])
 {
 	FILE *in;
 	FILE *out;
 
-	uint8_t *file_bin_name = malloc(80);
-	uint8_t *file_data_name = malloc(80);
+	char inst_path[256];
+	char data_path[256];
 
-	int i,j,k,n;
+	int n;
 	unsigned char mem[32];
 
-	strcat(file_bin_name, argv[1]);  
-	strcat(file_data_name, argv[2]);
+	if(argc < 3) {
+		fprintf(stderr, "Usage: %s <inst.bin> <data.bin>\n", argv[0]);
+		return 1;
+	}
 
-    	in = fopen(file_bin_name, "rb");
-    	out = fopen("inst_rom.coe","w");
+	/* Never strcat into uninitialised memory: build the file names
+	 * explicitly and refuse paths that would not fit. */
+	if(snprintf(inst_path, sizeof(inst_path), "%s", argv[1]) >= (int)sizeof(inst_path) ||
+			snprintf(data_path, sizeof(data_path), "%s", argv[2]) >= (int)sizeof(data_path)) {
+		fprintf(stderr, "convert: input path too long\n");
+		return 1;
+	}
+
+	in = fopen(inst_path, "rb");
+	if(in == NULL) {
+		fprintf(stderr, "convert: cannot open '%s'\n", inst_path);
+		return 1;
+	}
+	out = fopen("inst_rom.coe", "w");
+	if(out == NULL) {
+		fprintf(stderr, "convert: cannot write 'inst_rom.coe'\n");
+		fclose(in);
+		return 1;
+	}
 
 	fprintf(out, "memory_initialization_radix = 16;\n");
 	fprintf(out, "memory_initialization_vector =\n");
-	while(!feof(in)) {
-	    if(fread(mem,1,4,in) == 4) 
-	        fprintf(out, "%02x%02x%02x%02x\n", mem[0], mem[1], mem[2], mem[3]);
-        }
+	while(fread(mem, 1, 4, in) == 4) {
+		fprintf(out, "%02x%02x%02x%02x\n", mem[0], mem[1], mem[2], mem[3]);
+	}
 	fclose(in);
 	fclose(out);
 
-    in = fopen(file_data_name, "rb");
-    out = fopen("data_ram.coe","w");
+	in = fopen(data_path, "rb");
+	if(in == NULL) {
+		fprintf(stderr, "convert: cannot open '%s'\n", data_path);
+		return 1;
+	}
+	out = fopen("data_ram.coe", "w");
+	if(out == NULL) {
+		fprintf(stderr, "convert: cannot write 'data_ram.coe'\n");
+		fclose(in);
+		return 1;
+	}
 
 	fprintf(out, "memory_initialization_radix = 16;\n");
 	fprintf(out, "memory_initialization_vector =\n");
-	while(!feof(in)) {
-	    n = fread(mem,1,4,in);
-            int index;
-	    if(n != 4) {
-		for(index = 0; index < n; index++)
-	        	fprintf(out, "%02x", mem[index]);
-		break;
-	     }
-	    fprintf(out, "%02x%02x%02x%02x\n", mem[0], mem[1], mem[2],mem[3]);
-        }
+	while((n = (int)fread(mem, 1, 4, in)) > 0) {
+		int index;
+		if(n != 4) {
+			for(index = 0; index < n; index ++) {
+				fprintf(out, "%02x", mem[index]);
+			}
+			break;
+		}
+		fprintf(out, "%02x%02x%02x%02x\n", mem[0], mem[1], mem[2], mem[3]);
+	}
 	fclose(in);
 	fclose(out);
 
-    return 0;
+	return 0;
 }
