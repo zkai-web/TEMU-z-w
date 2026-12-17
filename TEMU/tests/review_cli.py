@@ -35,11 +35,11 @@ assert '0x88000000: 0x00000000' in output, output
 assert '$pc' in output, output
 print('PASS invalid addresses, crossing end, final word, upper physical RAM, continued session')
 
-output = run('x\nx 0 0\nx -1 0\nx -18446744073709551615 0\nx 1025 0\nx 4\nx 4abc 0\nx 1 $bad\nx 1 0xzz\nsi 0\nsi -1\nsi 4294967296\nsi 1 2\ninfo\ninfo w\ninfo r extra\nq\n')
+output = run('x\nx 0 0\nx -1 0\nx -18446744073709551615 0\nx 1025 0\nx 4\nx 4abc 0\nx 1 $bad\nx 1 0xzz\nsi 0\nsi -1\nsi 4294967296\nsi 1 2\ninfo\ninfo z\ninfo r extra\nq\n')
 assert output.count('Usage: x N EXPR') == 7, output
 assert output.count('Invalid expression:') == 2, output
 assert output.count('Usage: si [N]') == 4, output
-assert output.count('Usage: info r') == 3, output
+assert output.count('Usage: info r|w') == 3, output
 print('PASS malformed command counts, expressions and subcommands')
 
 assert subprocess.run(['./build/temu', 'logic'], input='', text=True, capture_output=True, timeout=45).returncode == 0

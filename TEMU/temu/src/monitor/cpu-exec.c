@@ -1,5 +1,6 @@
 #include "monitor.h"
 #include "helper.h"
+#include "watchpoint.h"
 
 /* The assembly code of instructions executed is only output to the screen
  * when the number of instructions executed is less than this value.
@@ -40,6 +41,7 @@ void cpu_exec(volatile uint32_t n) {
 
 	for(; n > 0; n --) {
 
+		uint32_t executed_pc = cpu.pc;
 		pc = cpu.pc & 0x7FFFFFFF;  //map the virtual address to the physical address, e.g. the highest bit in cpu.pc are cleared
 		
 #ifdef DEBUG
@@ -66,8 +68,9 @@ void cpu_exec(volatile uint32_t n) {
 		}
 #endif
 
-		/* TODO: check watchpoints here. */
-
+		if(temu_state == RUNNING && check_watchpoints(executed_pc)) {
+			temu_state = STOP;
+		}
 
 		if(temu_state != RUNNING) { return; }
 	}

@@ -30,7 +30,7 @@ uint32_t instr;
         /* 0x28 */      item40, item41, item42, item43, \
         /* 0x2c */      item44, item45, item46, item47, \
         /* 0x30 */      item48, item49, item50, item51, \
-        /* 0x34 */      item52, item53, item54, item54, \
+        /* 0x34 */      item52, item53, item54, item55, \
         /* 0x38 */      item56, item57, item58, item59, \
         /* 0x3c */      item60, item61, item62, item63, \
 	/* 0x40 */      item64, item65, item66, item67, \
@@ -97,7 +97,7 @@ make_group(_group1_3R,
 op_fun opcode_table [64] = {
 /* 0x00 */	_2byte_esc, inv, inv, inv,
 /* 0x04 */	inv, lu12i_w, inv, inv,
-/* 0x08 */	inv, inv, inv, inv,
+/* 0x08 */	inv, inv, ldst, inv,
 /* 0x0c */	inv, inv, inv, inv,
 /* 0x10 */	inv, inv, inv, inv,
 /* 0x14 */	inv, inv, inv, inv,
