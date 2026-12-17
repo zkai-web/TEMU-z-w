@@ -345,3 +345,83 @@ x 1 $bad   -> unknown register '$bad' / Invalid expression
 - `loongarch_sc/convert.c`：`malloc(80)` 未初始化即 `strcat` 的未定义行为改为 `snprintf` 到栈数组并校验长度；补 `argc` 与 `fopen` 失败检查，读取循环改为 `while(fread(...)==4)` 写法。
 - `tests/watchpoint_regression.c`：`long_expression` 只写了末两字节、其余 254 字节未初始化就传给 `strlen` 的测试缺陷改为 `memset` 填满；新增满池先判容量、`info w` 升序两条断言（201 → 236 项）。
 - 修复后重跑：`make` 零警告；`watchpoint_cli.py` 8 组、`review_cli.py` 5 组全过；UBSan `watchpoint_regression` 236 项 0 失败；`convert` 在 `-Wall -Wextra` 下零警告并正常生成 `.coe`。修复提交直接推送至 `dev-wlj`，`main` 未改动。
+
+
+> 以下 D5/D6 为朱凯分支的原始开发记录；本次合并保留供追溯，最终整合行为以 2026-12-17 审核记录为准。
+
+
+### D5 · 2026-12-16 · tag v0.4-mem · 访存指令四条（朱凯）
+
+**改动**
+- `temu/src/cpu/i12-type.c`
+  - 新增 `decode_si12_type`：si12（bits 21:10）符号扩展 `(int32_t)(instr << 10) >> 20`，与无符号的 `decode_ui12_type` 严格分开
+  - 新增 `ld_w` / `st_w` / `ld_b` / `st_b`：有效地址 = 基址 + 符号扩展偏移，再过 `& 0x7FFFFFFF`（与取指、`x` 命令一致）；`ld_b` 读出后 `(int32_t)(int8_t)` 符号扩展，`st_b` 只写低 8 位
+  - 新增统一入口 `ldst`：所有 load/store 的 opcode1 都是 `0x0A`，按 `(instr >> 22) & 0xF` 分发（0=`ld.b`、2=`ld.w`、4=`st.b`、6=`st.w`），其余落 `inv`
+- `temu/src/cpu/exec.c`：`opcode_table[0x0A] = ldst`
+- `temu/include/cpu/i12-type.h`：补 5 条声明
+- `loongarch_sc/src/mem.S`：访存回归用例（新增）
+
+**验证**（Ubuntu 22.04 + gcc 11.4，`-Wall -Werror` 零警告）
+- 编码经 objdump 核对：`st.w=0x298000ac`、`ld.w=0x288000ad`、`st.b=0x290004ae`、`ld.b=0x280004af`
+- `make USER_PROGRAM=mem` → `si 11` → `info r` / `x 4 0x80400100`：
+  - `$t1=0x12345678`（st.w 后 ld.w 读回）、`$t3=0xffffffab`（ld.b 负数符号扩展）、`$t4=0x00000078`、`$t5=0x1234ab78`
+  - 内存 `0x80400100: 0x1234ab78`，证明 `st.b` 只改写了 1 个字节
+  - `HIT GOOD TRAP at $pc = 0x8000002c`
+- 回归 `logic.S`：`$s0=0x804001ff`、`HIT GOOD TRAP at $pc=0x80000010`
+
+**踩坑**
+- `ld.b` 的 `mem_read` 是零扩展的，不手动符号扩展会把 `0xAB` 变成 `0x000000AB`
+- 四条指令 opcode1 相同，不能各占一个表项，必须用一个入口再按 bits 25:22 二级分发
+
+**遗留**
+- [ ] `ld.h` / `st.h` / `ld.bu` / `ld.hu`（同一入口补 case 即可）
+- [ ] `info w`、监视点 `w` / `d`（下一步，依赖 v0.3 的表达式求值）
+- [ ] `beq` / `bne` 仍需先改 `cpu-exec.c` 的 `cpu.pc += 4`
+- [ ] Golden Trace 未开始
+- [ ] `main` 保持冻结，本 tag 仍只落在 `test-zk`
+
+
+### D6 · 2026-12-17 · tag v0.5-watchpoint · 监视点与 info w / w / d 命令（朱凯）
+
+**改动**
+- `temu/include/monitor/watchpoint.h`：`WP` 增加 `expr[128]`（表达式文本）、`value`（上次检查值）、`used`；声明 `init_wp_pool` / `set_watchpoint` / `delete_watchpoint` / `print_watchpoints` / `check_watchpoints`
+- `temu/src/monitor/watchpoint.c`：32 个监视点的空闲池与活动链表
+  - `set_watchpoint`：去首尾空白并限制长度 < 128；**先求值一次**，非法表达式直接拒绝、不占池；按 NO 升序插入活动链表，输出 `Watchpoint N: EXPR (value = 0x...)`；池满报 `No free watchpoint left (max 32)`
+  - `delete_watchpoint`：从活动链表摘除、头插回空闲链表并清空字段；不存在报 `No watchpoint number N`
+  - `print_watchpoints`：空表输出 `No watchpoints.`，否则按 `Num / Value / Expr` 三列输出（`0x%08x`）
+  - `check_watchpoints`：遍历活动监视点逐个重新 `expr()` 求值，值变化打印 `Watchpoint N: EXPR` + `Old value` / `New value`（十六进制与十进制各一行），并**立即更新缓存值**；返回是否至少有一个变化
+- `temu/src/monitor/cpu-exec.c`：`exec` 与 `cpu.pc += 4` 之后，若 `temu_state == RUNNING` 则调用 `check_watchpoints()`，有变化置 `temu_state = STOP` 并 return（停在触发指令的下一条）；替换原 `TODO`
+- `temu/src/monitor/ui.c`：新增 `w EXPR`、`d N` 两条命令；`info` 支持 `info r | info w`（原只接受 `r`，错误提示改为 `Usage: info r | info w`）；`d` 严格校验非负十进制且 ≤ `INT_MAX`；`help` 表补 `w` / `d`；`expr.c` 未改，直接复用 v0.3 求值器
+
+**验证**（Ubuntu 22.04 + gcc 11.4，`-Wall -Werror` 零警告）
+- 构建：`make clean && make -Wall -Werror` 无任何 warning
+- 用例准备：`make -C loongarch_sc USER_PROGRAM=logic` / `USER_PROGRAM=mem` 生成 `inst.bin` / `data.bin`
+- logic.S
+  - `w $t0` → `Watchpoint 0: $t0 (value = 0x00000000)`；`si 3` 停在 `ori $t0,$zero,0x0ff` 之后（pc=0x8000000c），打印 Old 0x00000000 → New 0x000000ff（255）；`info w` 值同步为 0x000000ff
+  - `w $s0` 后 `c`：停在 `or $s0,$a1,$t0` 之后（$pc=0x80000010），Old 0 → New 0x804001ff；`d 0` 后再 `c` → `HIT GOOD TRAP at $pc = 0x80000010`
+  - `w $pc`：`si 2` 触发 0x80000000 → 0x80000004；`c` 再触发 0x80000004 → 0x80000008
+  - 复合表达式 `w $t0 == 0x100` 可正常注册并每步重算（logic 中 $t0=0xff，结果保持 0，不误触发）
+- mem.S（fp 同测三个监视点）
+  - `w $t1`、`w $t3`、`w $t0 == 0x12345678` 后 `c`：先停在 ori $t0 之后，监视点 2 由 0 → 1；继续 `c` 停在 `ld.w $t1` 之后，监视点 0 由 0 → 0x12345678；`x 1 0x80400100` = 0x12345678；继续 `c` 停在 `ld.b $t3` 之后（pc=0x80000024），监视点 1 由 0 → 0xffffffab（符号扩展正确进入监视值）
+  - `d 0` / `d 1` / `d 2` 全部删除后 `c` → `HIT GOOD TRAP at $pc = 0x8000002c`
+  - 回归无监视点全速跑：`si 12` 后 `$t1=0x12345678`、`$t3=0xffffffab`、`$t4=0x00000078`、`$t5=0x1234ab78`，内存 `0x80400100=0x1234ab78`，与 D5 结果一致
+- 参数与边界
+  - `w` / `w    ` → Usage；`w 0xzz` / `w $bad` → 报错并 `Invalid expression`，不占监视点
+  - `d` / `d abc` / `d 0 1` → Usage；`d 99` → `No watchpoint number 99`
+  - `info` / `info x` → `Usage: info r | info w`
+  - 连续建 32 个后第 33 个报 `No free watchpoint left (max 32)`；`d 5`、`d 31` 后再 `w` 成功复用编号 31（空闲链表头插）
+  - `info w` 初始输出 `No watchpoints.`
+
+**踩坑 / 设计说明**
+- **监视点必须保存表达式副本，不能存 `args` 指针**：`rl_gets()` 每次调用都会 `free` 上一行 `line_read`，只存指针会在下一步求值时读到已释放内存
+- 触发比较放在 `cpu.pc += 4` 之后：停下时 `$pc` 已指向下一条待执行指令，与 `si` 停下的语义一致（如 `w $t0` 触发时 pc=0x8000000c）
+- 触发后立即把 `value` 更新为新值：否则用户 `c` 继续时会用旧值反复命中同一次变化；同一拍多个监视点变化时全部打印后再停
+- 当前 `expr.c` 只有寄存器与算术/逻辑/关系运算，没有解引用运算符，所以还不能写 `w *(0x80400100)` 这类直接监视内存字，内存变化只能用监视载入结果的寄存器（如 `$t1`）或 `x` 间接观察
+- `make clean` 会删掉 `*.bin`，且 `load_entry()` 只读当前目录的 `inst.bin`/`data.bin`；重建测试程序要用 `make -C loongarch_sc USER_PROGRAM=logic|mem`，只在根目录 `make` 不会生成镜像
+
+**遗留**
+- [ ] 给表达式加一元 `*` 解引用后可支持直接监视内存字（如 `w *(0x80400100)`）
+- [ ] 监视值固定为 32 位整字，不支持按字节/半字监视
+- [ ] 每步对全部监视点重算（满载 32 个时每步 32 次递归求值），未做 AST 缓存/预编译优化
+- [ ] `beq` / `bne`、`ld.h` / `st.h` 等仍待做（原计划）
+- [ ] `main` 保持冻结，本 tag 仍只落在 `test-zk`
