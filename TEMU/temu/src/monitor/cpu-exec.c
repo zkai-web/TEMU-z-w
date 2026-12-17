@@ -1,4 +1,5 @@
 #include "monitor.h"
+#include "watchpoint.h"
 #include "helper.h"
 
 /* The assembly code of instructions executed is only output to the screen
@@ -65,7 +66,12 @@ void cpu_exec(volatile uint32_t n) {
 		}
 #endif
 
-		/* TODO: check watchpoints here. */
+		/* Check watchpoints after the instruction retires. A changed value
+		 * stops execution before the next instruction is fetched. */
+		if(temu_state == RUNNING && check_watchpoints()) {
+			temu_state = STOP;
+			return;
+		}
 
 
 		if(temu_state != RUNNING) { return; }

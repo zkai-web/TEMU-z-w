@@ -1,8 +1,10 @@
 #include "monitor.h"
 #include "temu.h"
 #include "expr.h"
+#include "watchpoint.h"
 
 #include <errno.h>
+#include <limits.h>
 #include <stdlib.h>
 #include <readline/readline.h>
 #include <readline/history.h>
@@ -57,12 +59,57 @@ static int cmd_si(char *args) {
 
 static int cmd_info(char *args) {
 	char *subcmd = args == NULL ? NULL : strtok(args, " \t");
-	if(subcmd == NULL || strcmp(subcmd, "r") != 0 || strtok(NULL, " \t") != NULL) {
-		printf("Usage: info r\n");
+	if(subcmd == NULL || strtok(NULL, " \t") != NULL) {
+		printf("Usage: info r | info w\n");
 		return 0;
 	}
 
-	display_reg();
+	if(strcmp(subcmd, "r") == 0) {
+		display_reg();
+	}
+	else if(strcmp(subcmd, "w") == 0) {
+		print_watchpoints();
+	}
+	else {
+		printf("Usage: info r | info w\n");
+	}
+	return 0;
+}
+
+/* w EXPR -- set a watchpoint on EXPR. The expression is evaluated at once;
+ * it is re-evaluated after every executed instruction and execution stops
+ * when its value changes.
+ */
+static int cmd_w(char *args) {
+	if(args == NULL) {
+		printf("Usage: w EXPR  (set a watchpoint on an expression)\n");
+		return 0;
+	}
+
+	set_watchpoint(args);
+	return 0;
+}
+
+/* d N -- delete watchpoint number N. */
+static int cmd_d(char *args) {
+	char *num = args == NULL ? NULL : strtok(args, " \t");
+	char *end;
+	unsigned long no;
+
+	if(num == NULL || strtok(NULL, " \t") != NULL) {
+		printf("Usage: d N  (delete watchpoint N)\n");
+		return 0;
+	}
+
+	errno = 0;
+	no = strtoul(num, &end, 10);
+	if(num[0] < '0' || num[0] > '9' || *end != '\0' ||
+			errno == ERANGE || no > INT_MAX) {
+		printf("Usage: d N  (N must be a non-negative decimal integer)\n");
+		return 0;
+	}
+
+	delete_watchpoint((int)no);
 	return 0;
 }
 
@@ -136,8 +183,10 @@ static struct {
 	{ "help", "Display informations about all supported commands", cmd_help },
 	{ "c", "Continue the execution of the program", cmd_c },
 	{ "si", "Execute N instructions, or one if N is omitted", cmd_si },
-	{ "info", "Display program state (info r for registers)", cmd_info },
+	{ "info", "Display program state (info r for registers, info w for watchpoints)", cmd_info },
 	{ "x", "Examine N 4-byte words of memory (x N EXPR)", cmd_x },
+	{ "w", "Set a watchpoint on an expression (w EXPR)", cmd_w },
+	{ "d", "Delete a watchpoint (d N)", cmd_d },
 	{ "q", "Exit TEMU", cmd_q }
 
 	/* TODO: Add more commands */
