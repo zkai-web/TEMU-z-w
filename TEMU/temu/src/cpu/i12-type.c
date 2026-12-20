@@ -54,6 +54,13 @@ static void decode_si12_type(uint32_t instr) {
 	op_dest->reg = instr & 0x0000001F;
 }
 
+make_helper(addi_w) {
+
+	decode_si12_type(instr);
+	reg_w(op_dest->reg) = op_src1->val + op_src2->val;
+	sprintf(assembly, "addi.w\t%s,\t%s,\t%d", REG_NAME(op_dest->reg), REG_NAME(op_src1->reg), op_src2->simm);
+}
+
 /* effective address: base + sign-extended offset, then strip the cached
  * segment bit the same way instruction fetch and the x command do. */
 static uint32_t si12_ea(size_t len) {
