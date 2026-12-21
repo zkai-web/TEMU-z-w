@@ -443,3 +443,11 @@ x 1 $bad   -> unknown register '$bad' / Invalid expression
 - 全量编译、表达式31项、监视点接口、原CLI5组、监视点CLI8组、访存专项、转换工具8正常+12失败全部通过，无UBSan诊断。
 - 开发分支必做指令14/14；随机三条、Golden Trace和可选GUI等后续继续，不将本轮称为实验整体完成。
 - 详见 docs/对接_2026-12-20_吴林锦开发给朱凯审核.md。本轮增量PR基线为rev-wlj，请朱凯按PR #4和本轮PR顺序审核。
+
+### 2026-12-21 · 朱凯审核并同步 test-zk（v0.6-core14）
+
+- 审核 dev-wlj 最新 f4675f7（含 3140dd6 双方整合、3f31c9f 访存/转换修复、e16e4b7 四条新指令、f4675f7 文档），确认 origin/test-zk 是 origin/dev-wlj 的祖先，将 test-zk 快进到 f4675f7 并在其上提交本次审核修复，main 保持冻结未动。
+- 逐行核对 addi.w（si12 有符号加、uint32 回绕）、pcaddu12i（cpu.pc 虚拟地址 + imm20<<12，低 12 位保留）、beq/bne（offs16 符号扩展、taken 时 pc += offset*4-4 配合循环末尾 +4）、I20 七位 opcode 守卫（拒绝 lu32i.d/pcaddu18i）以及 exec.c 分发槽位，未发现功能性缺陷。
+- VM 实测：make 零警告；core14_cli 6 组、review_cli 5 组、watchpoint_cli 8 组、memory_review_cli 3 组、convert_regression 8+12 组全过；UBSan expr_regression 31 项、watchpoint_regression 243 项零失败；ASan+UBSan 跑 wlj_core14 无诊断；另用独立 Python 参考模型生成 80 组随机程序（addi.w/pcaddu12i/add.w/xor/or/ori/andi/beq/bne 混合）差分全部一致。
+- 修 2 处：`tests/convert_regression.py` 的临时目录从 `build/` 改为系统临时目录，修复 VirtualBox/CIFS 共享目录下无法创建 `/dev/full` 符号链接导致测试报 EPROTO 的环境问题（之前只能在 /tmp 拷贝里通过，现在在 /temu/TEMU 直接通过）；`watchpoint.c` 去掉文件尾多余空行，使 `git diff --check` 干净。
+- 遗留不变：随机三条、Golden Trace、可选 GUI、直接内存解引用监视未做；beq/bne 已在 dev-wlj 完成，旧日志中“分支需先改 pc += 4”的条目已是历史记录。

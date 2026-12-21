@@ -6,8 +6,6 @@ import tempfile
 
 
 source = Path('loongarch_sc/convert.c').resolve()
-build = Path('build').resolve()
-build.mkdir(exist_ok=True)
 header = 'memory_initialization_radix = 16;\nmemory_initialization_vector =\n'
 normal_count = 0
 error_cases = [
@@ -19,7 +17,9 @@ error_cases = [
     'overlong input path',
 ]
 
-with tempfile.TemporaryDirectory(prefix='convert-regression-', dir=build) as temporary:
+# Use the system temporary directory rather than build/: /dev/full symlinks
+# cannot be created on VirtualBox/CIFS shared folders (EPROTO/EACCES).
+with tempfile.TemporaryDirectory(prefix='convert-regression-') as temporary:
     scratch = Path(temporary)
     executable = scratch / 'convert'
     subprocess.run([
