@@ -451,3 +451,12 @@ x 1 $bad   -> unknown register '$bad' / Invalid expression
 - VM 实测：make 零警告；core14_cli 6 组、review_cli 5 组、watchpoint_cli 8 组、memory_review_cli 3 组、convert_regression 8+12 组全过；UBSan expr_regression 31 项、watchpoint_regression 243 项零失败；ASan+UBSan 跑 wlj_core14 无诊断；另用独立 Python 参考模型生成 80 组随机程序（addi.w/pcaddu12i/add.w/xor/or/ori/andi/beq/bne 混合）差分全部一致。
 - 修 2 处：`tests/convert_regression.py` 的临时目录从 `build/` 改为系统临时目录，修复 VirtualBox/CIFS 共享目录下无法创建 `/dev/full` 符号链接导致测试报 EPROTO 的环境问题（之前只能在 /tmp 拷贝里通过，现在在 /temu/TEMU 直接通过）；`watchpoint.c` 去掉文件尾多余空行，使 `git diff --check` 干净。
 - 遗留不变：随机三条、Golden Trace、可选 GUI、直接内存解引用监视未做；beq/bne 已在 dev-wlj 完成，旧日志中“分支需先改 pc += 4”的条目已是历史记录。
+
+### 2026-12-21 · 第25组随机三条 slti / srl.w / bgeu（tag v0.7-random3）
+
+- 随机指令依据《随机指令分配（魏继增老师班级）.docx》第25组（Level2/LA32）：算术运算 slti（3）、移位运算 srl.w（2）、分支转移 bgeu（4）。三条均为必做清单之外、PPT 第10页列出的候选池成员。
+- 编码经真实工具链 objdump 核实：slti `0x023fed07`（10 位操作码 0x08）、srl.w `0x0017b58b`（3R 的 opcode3=0x2F）、bgeu `0x6c001b9d`（opcode1=0x1B）；sltui 立即数为有符号 si12，4000 会溢出，不能按无符号扩展。
+- 实现：`i12-type.c` 新增 `slti`，复用 `decode_si12_type` 的 si12 符号扩展并按 `int32_t` 比较；`3r-type.c` 新增 `srl.w`，逻辑右移且移位量取 `rk` 低 5 位；`i16-type.c` 新增 `bgeu`，按 `uint32_t` 无符号比较，taken 时 `cpu.pc += offs16*4 - 4` 沿用统一 +4 契约。挂载点：`_2byte_opcode_table[0x08]`、`_group1_3R` 槽 `0x2F`、`opcode_table[0x1B]`，头文件补 3 条声明。
+- 踩坑：第一次把 `slti` 写在 `_2byte_opcode_table` 的 `0x08` 行第二格（实际槽位 0x09），编译不报错但运行 rand3 第一条 slti 即 `inv`；该行首格对应槽位 0x08，改正后通过。
+- 新增 `loongarch_sc/src/rand3.S`（31 个结果字）与 `tests/random3_cli.py`。VM 实测：`make` `-Wall -Werror` 零警告；random3_cli PASS 31 个结果字（slti 正负 / ±2048 边界 / INT_MIN；srl.w 逻辑右移高位移入 0、移位量 0/31/32/33 取低 5 位；bgeu 相等/大于/小于/0xffffffff 无符号边界/r0/后向循环）与 bgeu ±offs16 两端编码及目标 PC；回归 core14_cli 6 组、review_cli 5 组、watchpoint_cli 8 组、memory_review_cli 3 组全过。
+- 遗留：Golden Trace（15 分）、可选 GUI（5 分）、表达式位运算与解引用监视、完整 CSR/ALE 异常模型未做；`main` 保持冻结，本次只推 `test-zk`。

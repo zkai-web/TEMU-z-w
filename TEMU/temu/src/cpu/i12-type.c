@@ -61,6 +61,14 @@ make_helper(addi_w) {
 	sprintf(assembly, "addi.w\t%s,\t%s,\t%d", REG_NAME(op_dest->reg), REG_NAME(op_src1->reg), op_src2->simm);
 }
 
+/* slti rd, rj, si12: signed less-than against the sign-extended si12. */
+make_helper(slti) {
+
+	decode_si12_type(instr);
+	reg_w(op_dest->reg) = ((int32_t)op_src1->val < op_src2->simm) ? 1u : 0u;
+	sprintf(assembly, "slti\t%s,\t%s,\t%d", REG_NAME(op_dest->reg), REG_NAME(op_src1->reg), op_src2->simm);
+}
+
 /* effective address: base + sign-extended offset, then strip the cached
  * segment bit the same way instruction fetch and the x command do. */
 static uint32_t si12_ea(size_t len) {

@@ -23,3 +23,14 @@ make_helper(bne) {
 	}
 	sprintf(assembly, "bne\t%s,\t%s,\t%d", REG_NAME(rj), REG_NAME(rd), offset * 4);
 }
+
+/* bgeu rj, rd, offs16: unsigned ">= " branch. Same PC contract as beq/bne. */
+make_helper(bgeu) {
+	uint32_t rj = (instr >> 5) & 0x1F;
+	uint32_t rd = instr & 0x1F;
+	int32_t offset = ((int32_t)((instr >> 10) & 0xFFFF) ^ 0x8000) - 0x8000;
+	if(reg_w(rj) >= reg_w(rd)) {
+		cpu.pc += (uint32_t)(offset * 4) - 4u;
+	}
+	sprintf(assembly, "bgeu\t%s,\t%s,\t%d", REG_NAME(rj), REG_NAME(rd), offset * 4);
+}
