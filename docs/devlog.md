@@ -460,3 +460,10 @@ x 1 $bad   -> unknown register '$bad' / Invalid expression
 - 踩坑：第一次把 `slti` 写在 `_2byte_opcode_table` 的 `0x08` 行第二格（实际槽位 0x09），编译不报错但运行 rand3 第一条 slti 即 `inv`；该行首格对应槽位 0x08，改正后通过。
 - 新增 `loongarch_sc/src/rand3.S`（31 个结果字）与 `tests/random3_cli.py`。VM 实测：`make` `-Wall -Werror` 零警告；random3_cli PASS 31 个结果字（slti 正负 / ±2048 边界 / INT_MIN；srl.w 逻辑右移高位移入 0、移位量 0/31/32/33 取低 5 位；bgeu 相等/大于/小于/0xffffffff 无符号边界/r0/后向循环）与 bgeu ±offs16 两端编码及目标 PC；回归 core14_cli 6 组、review_cli 5 组、watchpoint_cli 8 组、memory_review_cli 3 组全过。
 - 遗留：Golden Trace（15 分）、可选 GUI（5 分）、表达式位运算与解引用监视、完整 CSR/ALE 异常模型未做；`main` 保持冻结，本次只推 `test-zk`。
+
+### 2026-12-22 · 吴林锦审核第 25 组随机指令（rev-wlj）
+
+- 审核朱凯的 `test-zk@9403bd3`，核心提交为 `462a5b7`。[审核记录](https://github.com/zkai-web/TEMU-z-w/pull/6#pullrequestreview-6452107521)包括指令语义和复现结果。#5 合入 rev-wlj 后经 #4 合入 main，#3 随提交历史合入。#6 将朱凯的随机指令合入 main，基线为 `0cdc48b`。
+- 按 LA32 手册核对 slti 的有符号比较、srl.w 的低 5 位移位量和 bgeu 的无符号比较与跳转目标。三条指令的执行结果正确。3R 的 rk 统一通过 reg 字段写入和读取，原来写 imm、读 reg 的两个字段是同一联合体中的 uint32_t，行为保持不变。
+- rand3.S 结果 [10] 原来以 -5 < -10 向 r0 写 0，不能检测错误写入。改为 -5 < -4 尝试写 1，期望读回 0。隔离副本中临时取消 slti 后的 r0 清零，旧用例仍读到 0，新用例读到 1，正常版本读回 0。另修正结果 [3] 对无符号比较的注释。
+- 本机 WSL 复跑 random3_cli（31 个结果字及 bgeu 两端）、core14_cli（6 组）、review_cli（5 组）、watchpoint_cli（8 组）、memory_review_cli（mem.S、28 个结果、10 个异常用例）、convert_regression（8 正常、12 错误）、expr_regression（31 项）、watchpoint_regression（243 个断言），全部通过。隔离检查另用固定种子 20261222 生成三条指令各 160 组输入，修正前后各 480 个结果与 Python 参考值一致。已恢复 logic.S 镜像。
