@@ -41,3 +41,11 @@ make_helper(xor) {
 	sprintf(assembly, "xor\t%s,\t%s,\t%s", REG_NAME(op_dest->reg), REG_NAME(op_src1->reg), REG_NAME(op_src2->reg));
 }
 
+/* srl.w rd, rj, rk: logical right shift by GR[rk][4:0] (shift amount mod 32). */
+make_helper(srl_w) {
+
+	decode_3r_type(instr);
+	reg_w(op_dest->reg) = op_src1->val >> (op_src2->val & 0x1F);
+	sprintf(assembly, "srl.w\t%s,\t%s,\t%s", REG_NAME(op_dest->reg), REG_NAME(op_src1->reg), REG_NAME(op_src2->reg));
+}
+

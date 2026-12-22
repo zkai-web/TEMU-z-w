@@ -135,5 +135,3 @@ bool check_watchpoints(uint32_t executed_pc) {
 	}
 	return stopped;
 }
-
-

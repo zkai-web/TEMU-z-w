@@ -4,6 +4,7 @@
 make_helper(ori);
 make_helper(andi);
 make_helper(addi_w);
+make_helper(slti);
 make_helper(ldst);
 make_helper(ld_w);
 make_helper(st_w);
