@@ -96,11 +96,11 @@ make_group(_group1_3R,
 
 op_fun opcode_table [64] = {
 /* 0x00 */	_2byte_esc, inv, inv, inv,
-/* 0x04 */	inv, lu12i_w, inv, inv,
+/* 0x04 */	inv, lu12i_w, inv, pcaddu12i,
 /* 0x08 */	inv, inv, ldst, inv,
 /* 0x0c */	inv, inv, inv, inv,
 /* 0x10 */	inv, inv, inv, inv,
-/* 0x14 */	inv, inv, inv, inv,
+/* 0x14 */	inv, inv, beq, bne,
 /* 0x18 */	inv, inv, inv, inv,
 /* 0x1c */	inv, inv, inv, inv,
 /* 0x20 */	temu_trap, inv, inv, inv,
@@ -116,7 +116,7 @@ op_fun opcode_table [64] = {
 op_fun _2byte_opcode_table [16] = {
 /* 0x00 */	_group1_3R, inv, inv, inv, 
 /* 0x04 */	inv, inv, inv, inv, 
-/* 0x08 */	inv, inv, inv, inv, 
+/* 0x08 */	inv, inv, addi_w, inv,
 /* 0x0c */	inv, andi, ori, inv
 };
 
@@ -124,6 +124,12 @@ op_fun _2byte_opcode_table [16] = {
 make_helper(exec) {
 	instr = instr_fetch(pc, 4);
 	ops_decoded.opcode1 = instr >> 26;
+	/* I20 instructions use seven opcode bits; bit 25 is not immediate data. */
+	if((ops_decoded.opcode1 == 0x05 || ops_decoded.opcode1 == 0x07) &&
+			(instr & (1u << 25)) != 0) {
+		inv(pc);
+		return;
+	}
 	opcode_table[ ops_decoded.opcode1 ](pc);
 }
 
