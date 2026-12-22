@@ -17,7 +17,7 @@ _start:
 
     lu12i.w $t0, 0x7ffff
     ori     $t0, $t0, 0xfff      # $t0 = 0x7fffffff (INT_MAX)
-    slti    $t1, $t0, -1         # [3] signed false, unsigned would be false too
+    slti    $t1, $t0, -1         # [3] INT_MAX < -1 为假，无符号比较则为真
     st.w    $t1, $s8, 12
     lu12i.w $t0, -0x80000        # $t0 = 0x80000000 (INT_MIN)
     slti    $t1, $t0, -1         # [4] INT_MIN < -1 -> 1
@@ -41,7 +41,7 @@ _start:
     st.w    $t0, $s8, 36
 
     addi.w  $t0, $zero, -5
-    slti    $zero, $t0, -10      # [10] 写 r0 必须丢弃，$zero 仍为 0
+    slti    $zero, $t0, -4       # [10] -5 < -4 得到 1，写入被丢弃，r0 仍为 0
     st.w    $zero, $s8, 40
     slti    $t2, $zero, -1       # [11] rj == r0, 0 < -1 -> 0
     st.w    $t2, $s8, 44
