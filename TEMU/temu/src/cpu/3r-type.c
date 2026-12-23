@@ -23,21 +23,21 @@ static void decode_3r_type(uint32_t instr) {
 make_helper(or) {
 
 	decode_3r_type(instr);
-	reg_w(op_dest->reg) = (op_src1->val | op_src2->val);
+	write_gpr(op_dest->reg, (op_src1->val | op_src2->val));
 	sprintf(assembly, "or\t%s,\t%s,\t%s", REG_NAME(op_dest->reg), REG_NAME(op_src1->reg), REG_NAME(op_src2->reg));
 }
 
 make_helper(add_w) {
 
 	decode_3r_type(instr);
-	reg_w(op_dest->reg) = (op_src1->val + op_src2->val);
+	write_gpr(op_dest->reg, (op_src1->val + op_src2->val));
 	sprintf(assembly, "add.w\t%s,\t%s,\t%s", REG_NAME(op_dest->reg), REG_NAME(op_src1->reg), REG_NAME(op_src2->reg));
 }
 
 make_helper(xor) {
 
 	decode_3r_type(instr);
-	reg_w(op_dest->reg) = (op_src1->val ^ op_src2->val);
+	write_gpr(op_dest->reg, (op_src1->val ^ op_src2->val));
 	sprintf(assembly, "xor\t%s,\t%s,\t%s", REG_NAME(op_dest->reg), REG_NAME(op_src1->reg), REG_NAME(op_src2->reg));
 }
 
@@ -45,7 +45,7 @@ make_helper(xor) {
 make_helper(srl_w) {
 
 	decode_3r_type(instr);
-	reg_w(op_dest->reg) = op_src1->val >> (op_src2->val & 0x1F);
+	write_gpr(op_dest->reg, op_src1->val >> (op_src2->val & 0x1F));
 	sprintf(assembly, "srl.w\t%s,\t%s,\t%s", REG_NAME(op_dest->reg), REG_NAME(op_src1->reg), REG_NAME(op_src2->reg));
 }
 

@@ -23,6 +23,8 @@ typedef struct {
 } CPU_state;
 
 extern CPU_state cpu;
+extern FILE *golden_trace;
+void write_gpr(uint32_t rd, uint32_t value);
 
 static inline int check_reg_index(int index) {
 	assert(index >= 0 && index < 32);
