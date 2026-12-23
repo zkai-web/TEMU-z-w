@@ -25,7 +25,7 @@ static void decode_ui12_type(uint32_t instr) {
 make_helper(ori) {
 
 	decode_ui12_type(instr);
-	reg_w(op_dest->reg) = op_src1->val | op_src2->val;
+	write_gpr(op_dest->reg, op_src1->val | op_src2->val);
 	sprintf(assembly, "ori\t%s,\t%s,\t0x%03x", REG_NAME(op_dest->reg), REG_NAME(op_src1->reg), op_src2->imm);
 }
 
@@ -34,7 +34,7 @@ make_helper(ori) {
 make_helper(andi) {
 
 	decode_ui12_type(instr);
-	reg_w(op_dest->reg) = op_src1->val & op_src2->val;
+	write_gpr(op_dest->reg, op_src1->val & op_src2->val);
 	sprintf(assembly, "andi\t%s,\t%s,\t0x%03x", REG_NAME(op_dest->reg), REG_NAME(op_src1->reg), op_src2->imm);
 }
 
@@ -57,7 +57,7 @@ static void decode_si12_type(uint32_t instr) {
 make_helper(addi_w) {
 
 	decode_si12_type(instr);
-	reg_w(op_dest->reg) = op_src1->val + op_src2->val;
+	write_gpr(op_dest->reg, op_src1->val + op_src2->val);
 	sprintf(assembly, "addi.w\t%s,\t%s,\t%d", REG_NAME(op_dest->reg), REG_NAME(op_src1->reg), op_src2->simm);
 }
 
@@ -65,7 +65,7 @@ make_helper(addi_w) {
 make_helper(slti) {
 
 	decode_si12_type(instr);
-	reg_w(op_dest->reg) = ((int32_t)op_src1->val < op_src2->simm) ? 1u : 0u;
+	write_gpr(op_dest->reg, ((int32_t)op_src1->val < op_src2->simm) ? 1u : 0u);
 	sprintf(assembly, "slti\t%s,\t%s,\t%d", REG_NAME(op_dest->reg), REG_NAME(op_src1->reg), op_src2->simm);
 }
 
@@ -84,7 +84,7 @@ static uint32_t si12_ea(size_t len) {
 make_helper(ld_w) {
 
 	decode_si12_type(instr);
-	reg_w(op_dest->reg) = mem_read(si12_ea(4), 4);
+	write_gpr(op_dest->reg, mem_read(si12_ea(4), 4));
 	sprintf(assembly, "ld.w\t%s,\t%s,\t%d", REG_NAME(op_dest->reg), REG_NAME(op_src1->reg), op_src2->simm);
 }
 
@@ -99,7 +99,7 @@ make_helper(ld_b) {
 
 	decode_si12_type(instr);
 	/* mem_read zero-extends 1 byte; sign-extend it to 32 bits */
-	reg_w(op_dest->reg) = (uint32_t)(int32_t)(int8_t)mem_read(si12_ea(1), 1);
+	write_gpr(op_dest->reg, (uint32_t)(int32_t)(int8_t)mem_read(si12_ea(1), 1));
 	sprintf(assembly, "ld.b\t%s,\t%s,\t%d", REG_NAME(op_dest->reg), REG_NAME(op_src1->reg), op_src2->simm);
 }
 

@@ -35,7 +35,7 @@ export	BUILD_DIR
 # Rules of Compilation
 # ********************
 
-$(BUILD_DIR)$(TEMU_TARGET): 
+$(BUILD_DIR)$(TEMU_TARGET): $(SRCS)
 	@mkdir -p $(BUILD_DIR)
 	$(CC) $(CFLAGS) -o $@ $(SRCS) $(LDFLAGS)
 
@@ -48,6 +48,6 @@ clean-temu:
 clean:
 	rm -f -r $(BUILD_DIR)
 	rm -f -r ./loongarch_sc/build
-	rm -f log.txt
+	rm -f log.txt golden_trace.txt
 	rm -f *.bin
 
