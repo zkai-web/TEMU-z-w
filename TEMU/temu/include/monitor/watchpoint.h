@@ -19,5 +19,8 @@ bool create_watchpoint(char *expression);
 bool delete_watchpoint(int no);
 void display_watchpoints(void);
 bool check_watchpoints(uint32_t executed_pc);
+/* Read-only view of the active watchpoint list (sorted by NO), for frontends
+ * such as the GTK GUI. Callers must not modify the nodes they receive. */
+WP *watchpoint_head(void);
 
 #endif

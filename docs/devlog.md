@@ -492,3 +492,18 @@ x 1 $bad   -> unknown register '$bad' / Invalid expression
 - 测试：`tests/expr_regression.c` 由 31 项扩到 63 项（位运算/移位/取模/关系/优先级/解引用/越界/短路，UBSan 零失败）；新增 `tests/expr_ext_cli.py` 3 组：CLI 下位运算优先级、`p *0x80000000` 与 `x 1 0x80000000` 结果一致且越界拒绝、`w *0x80400100` 在 `mem.S` 的 `st.w` 后触发（Old=0，New=0x12345678，PC 0x80000010）。
 - VM 实测：`make -B` `-Wall -Werror` 零警告；`expr_ext_cli` 3 组、`watchpoint_cli` 8 组、`golden_trace_cli` 5 组、`core14_cli` 6 组、`review_cli` 5 组、`random3_cli` 2 组、`memory_review_cli` 3 组、`convert_regression` 13 组全过；UBSan `expr_regression` 63 项、`watchpoint_regression` 243 项零失败。注意 `expr.c` 现已调用 `mem_read`，单独编译 `watchpoint_regression` 等接口回归时需一并链接 `memory.c`、`dram.c`。
 - 遗留：可选图形界面（另建 `gui-zk` 分支实现，`test-zk` 保持无 GUI）、完整 CSR/ALE 异常模型；`main` 仍冻结在 `0cdc48b`。
+
+### 2026-12-24 · 朱凯新增图形界面分支 gui-zk（GTK3，无 GUI 版仍在 test-zk）（tag v1.0-gui）
+
+- 分支：`gui-zk` 从 `test-zk@1551146` 拉出，保留全部无 GUI 功能和测试；`test-zk` 保持无图形界面完整版不变。界面依赖 GTK3（VM 安装 `libgtk-3-dev pkg-config`，另装 `xvfb xdotool imagemagick fonts-wqy-zenhei` 用于无显示验收）。
+- 新增 `temu/src/gui/gui.c`（GTK3 前端，约 780 行），链接全部核心模块，仅排除 `main.c` 与 `monitor/ui.c`：
+  - 工具栏：单步 (si)、继续运行 (c)、复位 (restart)；复位清空内存/寄存器、重新载入 inst.bin/data.bin、清空 golden_trace.txt 并按原表达式恢复监视点。
+  - 寄存器表：`$pc` + `$r0..$r31`（名称/十六进制/十进制）每步刷新。
+  - 内存查看：起始地址走 `expr()` 支持表达式，1..256 个 4 字节字，越界拒绝。
+  - 监视点：按表达式添加、列表显示编号/状态/值/表达式、选中删除；`do_execute` 前后快照对比，触发时日志输出 Old/New 并暂停，表达式失效显示“已停用”。
+  - 表达式求值：直接调用 `expr()`，与新补全的位运算/比较/移位/一元 `*` 解引用一致。
+  - Golden Trace：每次刷新读取 `golden_trace.txt` 显示；底部运行日志同步记录单步 PC、指令汇编、陷阱与监视点事件。
+  - 隐藏验收模式 `--selftest`：在 Xvfb 下自动执行 18 项检查（初始状态、4 次单步 logic.S 结果、继续到 GOOD TRAP、复位清空、GUI 添加/触发/删除监视点、Trace 显示、表达式 0xF0&0x3C、内存查看 4 字、`*0x80000000` 解引用与内存表一致）。
+- 其它改动：`monitor/watchpoint.h/.c` 增加只读访问器 `watchpoint_head()` 供 GUI 遍历活动监视点；`Makefile` 增加 `gui` / `run-gui` 目标（pkg-config 取 GTK3 编译与链接参数），默认 `make` 仍构建命令行版 `build/temu`；`README.md` 第 4 节写图形界面安装、构建、功能与测试；新增 `tests/gui_cli.py` 封装 Xvfb 自测。
+- 验证（VM Ubuntu 22.04 / gcc 11.4 / GTK 3.24.33）：`make -B gui` 与 `make -B build/temu` 在 `-Wall -Werror` 下零警告；`tests/gui_cli.py` PASS（18 项）；Xvfb 截图确认中文界面布局正常；CLI 回归 `watchpoint_cli` 8 组、`core14_cli` 6 组、`golden_trace_cli` 5 组通过。
+- 本地目录：老目录 `C:/D/下载/实验/数字设计/TEMU` 保持 `test-zk`（无 GUI）；在上一级新建 `C:/D/下载/实验/数字设计/TEMU-gui`（git worktree 对应 `gui-zk`）为图形界面版本。`main` 仍冻结在 `0cdc48b`。

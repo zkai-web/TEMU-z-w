@@ -47,3 +47,25 @@ diff -u tests/wlj_trace.expected golden_trace.txt
 前两条指令向 r4 写入同一个值，各有一行。第三条指令写 r0，因此记录跳过 `80000008`。分支、Store 和 trap 不产生记录。原有调试日志仍在 `log.txt`。
 
 在 Linux 或 WSL 中运行 `python3 tests/golden_trace_cli.py` 可自动验证三种运行方式、提前退出、重新启动和输出错误。专项脚本使用独立临时目录，保留当前目录的镜像和 Trace。
+
+# 4. 图形界面（`gui-zk` 分支）
+
+`gui-zk` 分支在无图形界面完整版（`test-zk`）之上提供 GTK3 图形界面。控制台版本完全保留，两个目标互不影响：`make` / `make run` 仍构建命令行版，新增 `make gui` / `make run-gui` 构建图形版 `build/temu-gui`。
+
+```sh
+sudo apt-get install -y libgtk-3-dev pkg-config
+make -C loongarch_sc USER_PROGRAM=logic
+make gui
+./build/temu-gui logic          # 或：make run-gui USER_PROGRAM=logic
+```
+
+界面功能：
+
+- **单步 (si) / 继续运行 (c) / 复位 (restart)**：复位会清空内存与寄存器、重新载入当前目录的 `inst.bin` / `data.bin`、清空 `golden_trace.txt`，并按原表达式恢复监视点。
+- **寄存器状态**：`$pc` 与 `$r0..$r31` 十六进制/十进制实时刷新。
+- **内存查看**：起始地址支持任意表达式（如 `$sp`、`0x80000000`），按 4 字节字显示。
+- **监视点**：按表达式添加（如 `$a0 == 0x80400100`、`*0x80400100`），列表显示编号/状态/值/表达式，选中可删除；值变化时自动暂停并在日志中输出 Old/New。
+- **表达式求值**：与控制台 `p` 使用同一求值器，支持位运算、移位、比较、取模、括号与一元 `*` 内存解引用。
+- **Golden Trace**：实时查看 `golden_trace.txt` 内容。
+
+无显示环境可运行 `python3 tests/gui_cli.py`（或 `xvfb-run -a -s "-screen 0 1280x900x24" ./build/temu-gui logic --selftest`）执行界面自测，覆盖单步、运行至 GOOD TRAP、复位、监视点添加/触发/删除、Trace 显示、表达式求值与解引用。
