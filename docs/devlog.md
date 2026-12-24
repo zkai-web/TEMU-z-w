@@ -460,3 +460,17 @@ x 1 $bad   -> unknown register '$bad' / Invalid expression
 - 踩坑：第一次把 `slti` 写在 `_2byte_opcode_table` 的 `0x08` 行第二格（实际槽位 0x09），编译不报错但运行 rand3 第一条 slti 即 `inv`；该行首格对应槽位 0x08，改正后通过。
 - 新增 `loongarch_sc/src/rand3.S`（31 个结果字）与 `tests/random3_cli.py`。VM 实测：`make` `-Wall -Werror` 零警告；random3_cli PASS 31 个结果字（slti 正负 / ±2048 边界 / INT_MIN；srl.w 逻辑右移高位移入 0、移位量 0/31/32/33 取低 5 位；bgeu 相等/大于/小于/0xffffffff 无符号边界/r0/后向循环）与 bgeu ±offs16 两端编码及目标 PC；回归 core14_cli 6 组、review_cli 5 组、watchpoint_cli 8 组、memory_review_cli 3 组全过。
 - 遗留：Golden Trace（15 分）、可选 GUI（5 分）、表达式位运算与解引用监视、完整 CSR/ALE 异常模型未做；`main` 保持冻结，本次只推 `test-zk`。
+
+### 2026-12-22 · 吴林锦审核第 25 组随机指令（rev-wlj）
+
+- 审核朱凯的 `test-zk@9403bd3`，核心提交为 `462a5b7`。[审核记录](https://github.com/zkai-web/TEMU-z-w/pull/6#pullrequestreview-6452107521)包括指令语义和复现结果。#5 合入 rev-wlj 后经 #4 合入 main，#3 随提交历史合入。#6 将朱凯的随机指令合入 main，基线为 `0cdc48b`。
+- 按 LA32 手册核对 slti 的有符号比较、srl.w 的低 5 位移位量和 bgeu 的无符号比较与跳转目标。三条指令的执行结果正确。3R 的 rk 统一通过 reg 字段写入和读取，原来写 imm、读 reg 的两个字段是同一联合体中的 uint32_t，行为保持不变。
+- rand3.S 结果 [10] 原来以 -5 < -10 向 r0 写 0，不能检测错误写入。改为 -5 < -4 尝试写 1，期望读回 0。隔离副本中临时取消 slti 后的 r0 清零，旧用例仍读到 0，新用例读到 1，正常版本读回 0。另修正结果 [3] 对无符号比较的注释。
+- 本机 WSL 复跑 random3_cli（31 个结果字及 bgeu 两端）、core14_cli（6 组）、review_cli（5 组）、watchpoint_cli（8 组）、memory_review_cli（mem.S、28 个结果、10 个异常用例）、convert_regression（8 正常、12 错误）、expr_regression（31 项）、watchpoint_regression（243 个断言），全部通过。隔离检查另用固定种子 20261222 生成三条指令各 160 组输入，修正前后各 480 个结果与 Python 参考值一致。已恢复 logic.S 镜像。
+
+### 2026-12-24 · 吴林锦修复 trap 显示和镜像加载（rev-wlj）
+
+- 旧版执行 trap 时会在单步和 log.txt 中复用上一条指令的文本。现在明确写入 `trap`，保留原有结束状态和提示。
+- 按课件第 11 页对 inst.bin 和 data.bin 分别限制为 64 KiB。使用有上限的临时缓冲区，读取后关闭文件，校验通过才复制到对应段。空数据段允许，空指令段、超限、打开、读取或关闭失败均报错退出。
+- `python3 tests/review_cli.py` 增加边界回归。两段恰好满 64 KiB 时分别验证末字，任一段超出一字节时拒绝启动。文件描述符上限为 5 时旧版无法打开 data.bin，修复后正常。另检查空数据、空指令、缺失镜像和七份汇编的日志末行。
+- 分支自身 8 套、临时合入 #8 后 9 套回归均通过。为避免 WSL 捕获预期的断言退出导致超时，仅在本地运行 core14_cli 和 memory_review_cli 时调整测试子进程的核心转储限制，保留 45 秒超时和全部断言。七份汇编共执行 331 条指令，寄存器和写入内存与参考结果相符，组合版 191 条 Golden Trace 一致。

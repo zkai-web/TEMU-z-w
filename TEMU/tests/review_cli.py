@@ -1,6 +1,8 @@
 import os
 import re
+import resource
 import subprocess
+import tempfile
 from pathlib import Path
 
 def run(commands):
@@ -62,3 +64,35 @@ assert 'Program execution has ended.' in output, output
 assert re.search(r'HIT GOOD TRAP.*at \$pc = 0x80000010', output), output
 assert Path('inst.bin').read_bytes().hex() == '04800015850084030cfc8303b730150000000080'
 print('PASS logic.S registers, machine code, x expressions, short circuit and end state')
+assert re.search(r'(?m)^\s*10:\s+80 00 00 00\s+trap$', Path('log.txt').read_text())
+
+# Leave room for stdio, log.txt and one image at a time. The trace, if
+# enabled, can reuse the image descriptor once loading has finished.
+with tempfile.TemporaryDirectory(prefix='temu-loader-') as directory:
+    exe = Path('build/temu').resolve()
+    inst = Path(directory) / 'inst.bin'
+    data = Path(directory) / 'data.bin'
+    limit = 64 * 1024
+    program = Path('inst.bin').read_bytes()
+    inst.write_bytes(program.ljust(limit - 4, b'\0') + b'\x11\x22\x33\x44')
+    data.write_bytes(bytes(limit - 4) + b'\x55\x66\x77\x88')
+    output = subprocess.run(
+        [exe, 'logic'], cwd=directory, input='x 1 0x8000fffc\nx 1 0x8001fffc\nsi 5\nq\n',
+        text=True, capture_output=True, check=True, timeout=45,
+        preexec_fn=lambda: resource.setrlimit(resource.RLIMIT_NOFILE, (5, 5)),
+    ).stdout
+    assert '0x8000fffc: 0x44332211' in output, output
+    assert '0x8001fffc: 0x88776655' in output, output
+    assert re.search(r'(?m)^\s*10:\s+80 00 00 00\s+trap$', output), output
+    for image in (inst, data):
+        with image.open('ab') as stream:
+            stream.write(b'\0')
+        result = subprocess.run(
+            [exe, 'logic'], cwd=directory, input='q\n',
+            text=True, capture_output=True, timeout=45,
+        )
+        assert result.returncode > 0 and image.name in result.stderr, result
+        assert '65536' in result.stderr and '(temu)' not in result.stdout, result
+        with image.open('r+b') as stream:
+            stream.truncate(limit)
+print('PASS trap display, exact 64 KiB segments, descriptor reuse and oversized images')
