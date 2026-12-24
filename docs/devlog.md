@@ -475,3 +475,11 @@ x 1 $bad   -> unknown register '$bad' / Invalid expression
 - 按 LA32 手册核对 slti 的有符号比较、srl.w 的低 5 位移位量和 bgeu 的无符号比较与跳转目标。三条指令的执行结果正确。3R 的 rk 统一通过 reg 字段写入和读取，原来写 imm、读 reg 的两个字段是同一联合体中的 uint32_t，行为保持不变。
 - rand3.S 结果 [10] 原来以 -5 < -10 向 r0 写 0，不能检测错误写入。改为 -5 < -4 尝试写 1，期望读回 0。隔离副本中临时取消 slti 后的 r0 清零，旧用例仍读到 0，新用例读到 1，正常版本读回 0。另修正结果 [3] 对无符号比较的注释。
 - 本机 WSL 复跑 random3_cli（31 个结果字及 bgeu 两端）、core14_cli（6 组）、review_cli（5 组）、watchpoint_cli（8 组）、memory_review_cli（mem.S、28 个结果、10 个异常用例）、convert_regression（8 正常、12 错误）、expr_regression（31 项）、watchpoint_regression（243 个断言），全部通过。隔离检查另用固定种子 20261222 生成三条指令各 160 组输入，修正前后各 480 个结果与 Python 参考值一致。已恢复 logic.S 镜像。
+
+### 2026-12-24 · 朱凯审核 Golden Trace 并同步 test-zk（tag v0.8-trace）
+
+- 审核 `dev-wlj@1943c5d`（含 `9bc97a5` 规划、`cb4b59d` 写回记录与样例、`1943c5d` 文档），基线 `0cdc48b` 已包含我方 `test-zk@9403bd3`，将 `test-zk` 快进到 `1943c5d`。
+- 逐项核对：`write_gpr(rd, value)` 在 `rd==0` 时直接返回（写 r0 不记录、不改寄存器）；其余先 `reg_w(rd)=value` 再 `fprintf("%08x %02x %08x\n", cpu.pc, rd, value)` 并 `fflush`，记录的是执行前虚拟 PC（`exec` 不改 `cpu.pc`，循环末尾统一 +4，分支/Store/trap 均不经过 `write_gpr`）。12 条写 GPR 指令（or/add.w/xor/srl.w/ori/andi/addi.w/slti/ld.w/ld.b/lu12i.w/pcaddu12i）全部改走该函数，无遗漏；`ld.w/ld.b` 目标为 r0 时仍先完成访存检查，符合预期。`golden_trace.txt` 在 `restart()` 后、`ui_mainloop()` 前以 `"w"` 打开，EOF 正常关闭；打开失败返回 1，`fprintf/fflush` 失败 `perror` 后 `exit(EXIT_FAILURE)`，关闭失败返回 1。`.gitignore` 与 `make clean` 均覆盖生成文件。
+- 发现遗漏：吴林锦 12-22 的审核提交 `434b1f4`（`rand3.S` 结果 [10] 改 `-5 < -4` 真正检测 r0 保护、结果 [3] 注释修正、`3r-type.c` `op_src2->imm` 改 `->reg`、devlog 12-22 条）只在 `rev-wlj`，未进 `main`/`dev-wlj`。已 `git cherry-pick 434b1f4` 到 `test-zk`（`6d092f2`，保留原作者），补上该弱用例修复。
+- VM 实测：`make -B` `-Wall -Werror` 零警告；`golden_trace_cli.py` 5 组全过（连续/单步/监视点续跑 15 行逐字节一致、提前 EOF 只留 2 行、重启清空、调试命令不产生记录、打开/写入失败返回非零）；`random3_cli` 31 个结果字与 bgeu 两端、`core14_cli` 6 组、`review_cli` 5 组、`watchpoint_cli` 8 组、`memory_review_cli` 3 组、`convert_regression` 13 组、UBSan `expr_regression` 31 项、`watchpoint_regression` 243 项全过。
+- 遗留：可选 GUI（5 分）、表达式位运算与一元 `*` 解引用、完整 CSR/ALE 异常模型；Golden Trace 尚未与实验四 testbench 联跑。`main` 仍停在 `0cdc48b`（未含本次 Golden Trace 与 12-22 审核修复），本次只推 `test-zk` 与标签。
