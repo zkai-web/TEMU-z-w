@@ -39,10 +39,48 @@ int main(void) {
 		{"0x100000000", false, 0},
 		{"0000000000000000000000000000000000000001", false, 0},
 		{"$r000000000000000000000000000000000000001", false, 0},
-		{"1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1", false, 0}
+		{"1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1", false, 0},
+		/* bitwise / shift / modulo / unsigned relational */
+		{"0xF0&0x3C", true, 0x30},
+		{"0xF0|0x0F", true, 0xFF},
+		{"0xFF^0x0F", true, 0xF0},
+		{"~0", true, 0xFFFFFFFF},
+		{"~0xF0&0xFF", true, 0x0F},
+		{"1<<31", true, 0x80000000},
+		{"0x80000000>>31", true, 1},
+		{"0xFFFFFFFF>>1", true, 0x7FFFFFFF},
+		{"1<<32", true, 1},
+		{"0x80000000>>32", true, 0x80000000},
+		{"7%4", true, 3},
+		{"-1>0", true, 1},
+		{"1<2", true, 1},
+		{"2<=2", true, 1},
+		{"2>=3", true, 0},
+		{"1<<2+1", true, 8},
+		{"1+2<<3", true, 24},
+		{"1|2^3&1", true, 3},
+		{"4==4&1", true, 1},
+		{"5/2%2", true, 0},
+		{"1%0", false, 0},
+		/* unary '*' dereference reads one 32-bit word at phys = addr & 0x7FFFFFFF */
+		{"*0x100", true, 0x12345678},
+		{"*(0x100)", true, 0x12345678},
+		{"*(0x100+0)", true, 0x12345678},
+		{"*0x100+1", true, 0x12345679},
+		{"*0x100*2", true, 0x2468ACF0},
+		{"~*0x100", true, 0xEDCBA987},
+		{"*(0x100-0x100)", true, 0},
+		{"0&&*0x7FFFFFFF", true, 0},
+		{"*0x1FFFFFFF", false, 0},
+		{"*0x20000000", false, 0},
+		{"1+*0x100", true, 0x12345679}
 	};
 	unsigned int i;
 	int failures = 0;
+
+	void init_ddr3(void);
+	init_ddr3();
+	mem_write(0x100, 4, 0x12345678);
 
 	cpu.pc = 0x80000000;
 	cpu.gpr[4]._32 = 0x12345678;

@@ -483,3 +483,12 @@ x 1 $bad   -> unknown register '$bad' / Invalid expression
 - 发现遗漏：吴林锦 12-22 的审核提交 `434b1f4`（`rand3.S` 结果 [10] 改 `-5 < -4` 真正检测 r0 保护、结果 [3] 注释修正、`3r-type.c` `op_src2->imm` 改 `->reg`、devlog 12-22 条）只在 `rev-wlj`，未进 `main`/`dev-wlj`。已 `git cherry-pick 434b1f4` 到 `test-zk`（`6d092f2`，保留原作者），补上该弱用例修复。
 - VM 实测：`make -B` `-Wall -Werror` 零警告；`golden_trace_cli.py` 5 组全过（连续/单步/监视点续跑 15 行逐字节一致、提前 EOF 只留 2 行、重启清空、调试命令不产生记录、打开/写入失败返回非零）；`random3_cli` 31 个结果字与 bgeu 两端、`core14_cli` 6 组、`review_cli` 5 组、`watchpoint_cli` 8 组、`memory_review_cli` 3 组、`convert_regression` 13 组、UBSan `expr_regression` 31 项、`watchpoint_regression` 243 项全过。
 - 遗留：可选 GUI（5 分）、表达式位运算与一元 `*` 解引用、完整 CSR/ALE 异常模型；Golden Trace 尚未与实验四 testbench 联跑。`main` 仍停在 `0cdc48b`（未含本次 Golden Trace 与 12-22 审核修复），本次只推 `test-zk` 与标签。
+
+### 2026-12-24 · 朱凯补全表达式求值（位运算/比较/移位/取模/一元 * 解引用）（tag v0.9-expr）
+
+- 无图形界面版本（`test-zk`）补齐表达式求值的剩余能力：新增 `& | ^ ~ << >> %` 与无符号关系运算符 `< <= > >=`，补齐 C 语言优先级层次（`||` < `&&` < `|` < `^` < `&` < `== !=` < `< <= > >=` < `<< >>` < `+ -` < `* / %`），全部左结合；移位量取低 5 位（`v2 & 31`），避免 C 未定义行为，与 LA32 移位语义一致。
+- 实现选做任务 2 指针解引用：`*expr` 一元运算符，按表达式位置区分乘法与解引用（位于表达式首、`(` 或一元/二元运算符之后为解引用）；地址先 `& 0x7FFFFFFF` 取物理地址，再 `mem_read(phys, 4)` 读一个 32 位字，跨 burst 边界与越界前先检查并报 `cannot dereference ...`（不触发框架 Assert）；短路分支中的解引用只解析不访存。
+- `p`、`x`、`w` 命令共用 `expr()`，因此 `p *0x80400100`、`x 4 *$sp`、`w *0x80400100`（监视内存字变化）自动可用；监视点每步重算表达式的既有机制不变。
+- 测试：`tests/expr_regression.c` 由 31 项扩到 63 项（位运算/移位/取模/关系/优先级/解引用/越界/短路，UBSan 零失败）；新增 `tests/expr_ext_cli.py` 3 组：CLI 下位运算优先级、`p *0x80000000` 与 `x 1 0x80000000` 结果一致且越界拒绝、`w *0x80400100` 在 `mem.S` 的 `st.w` 后触发（Old=0，New=0x12345678，PC 0x80000010）。
+- VM 实测：`make -B` `-Wall -Werror` 零警告；`expr_ext_cli` 3 组、`watchpoint_cli` 8 组、`golden_trace_cli` 5 组、`core14_cli` 6 组、`review_cli` 5 组、`random3_cli` 2 组、`memory_review_cli` 3 组、`convert_regression` 13 组全过；UBSan `expr_regression` 63 项、`watchpoint_regression` 243 项零失败。注意 `expr.c` 现已调用 `mem_read`，单独编译 `watchpoint_regression` 等接口回归时需一并链接 `memory.c`、`dram.c`。
+- 遗留：可选图形界面（另建 `gui-zk` 分支实现，`test-zk` 保持无 GUI）、完整 CSR/ALE 异常模型；`main` 仍冻结在 `0cdc48b`。
