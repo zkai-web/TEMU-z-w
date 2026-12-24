@@ -1,6 +1,8 @@
 #include "temu.h"
+#include <stdlib.h>
 
 #define ENTRY_START 0x80000000
+#define SEGMENT_SIZE 0x10000u
 
 char *exec_file;
 
@@ -38,24 +40,34 @@ void init_monitor(int argc, char *argv[]) {
 }
 
 static void load_entry() {
-	int ret;
+	const char *images[] = {"inst.bin", "data.bin"};
+	/* Read one extra byte to detect overflow before copying into guest memory. */
+	uint8_t buffer[SEGMENT_SIZE + 1];
 
-	FILE *fp = fopen("inst.bin", "rb");
-	Assert(fp, "Can not open 'inst.bin'");
-	fseek(fp, 0, SEEK_END);
-	size_t file_size = ftell(fp);
-	fseek(fp, 0, SEEK_SET);
-	ret = fread((void *)(hw_mem + (ENTRY_START & 0x7FFFFFFF)), file_size, 1, fp);  // load .text segment to memory address 0x00000000
-	assert(ret == 1);
+	for(size_t i = 0; i < sizeof(images) / sizeof(images[0]); i++) {
+		FILE *fp = fopen(images[i], "rb");
+		if(fp == NULL) {
+			perror(images[i]);
+			exit(EXIT_FAILURE);
+		}
 
-	fp = fopen("data.bin", "rb");
-	Assert(fp, "Can not open 'data.bin'");
-	fseek(fp, 0, SEEK_END);
-	file_size = ftell(fp);
-	fseek(fp, 0, SEEK_SET);
-	ret = fread((void *)(hw_mem + ((ENTRY_START + 0x10000) & 0x7FFFFFFF)), file_size, 1, fp); // load .data segment to memory address 0x00010000
+		size_t size = fread(buffer, 1, sizeof(buffer), fp);
+		int read_error = ferror(fp);
+		if(fclose(fp) != 0 || read_error) {
+			fprintf(stderr, "I/O error loading %s\n", images[i]);
+			exit(EXIT_FAILURE);
+		}
+		if(size > SEGMENT_SIZE) {
+			fprintf(stderr, "%s exceeds the %u-byte segment limit\n", images[i], SEGMENT_SIZE);
+			exit(EXIT_FAILURE);
+		}
+		if(i == 0 && size == 0) {
+			fprintf(stderr, "inst.bin is empty\n");
+			exit(EXIT_FAILURE);
+		}
 
-	fclose(fp);
+		memcpy(hw_mem + (ENTRY_START & 0x7FFFFFFF) + i * SEGMENT_SIZE, buffer, size);
+	}
 }
 
 void restart() {
