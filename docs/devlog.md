@@ -507,3 +507,10 @@ x 1 $bad   -> unknown register '$bad' / Invalid expression
 - 其它改动：`monitor/watchpoint.h/.c` 增加只读访问器 `watchpoint_head()` 供 GUI 遍历活动监视点；`Makefile` 增加 `gui` / `run-gui` 目标（pkg-config 取 GTK3 编译与链接参数），默认 `make` 仍构建命令行版 `build/temu`；`README.md` 第 4 节写图形界面安装、构建、功能与测试；新增 `tests/gui_cli.py` 封装 Xvfb 自测。
 - 验证（VM Ubuntu 22.04 / gcc 11.4 / GTK 3.24.33）：`make -B gui` 与 `make -B build/temu` 在 `-Wall -Werror` 下零警告；`tests/gui_cli.py` PASS（18 项）；Xvfb 截图确认中文界面布局正常；CLI 回归 `watchpoint_cli` 8 组、`core14_cli` 6 组、`golden_trace_cli` 5 组通过。
 - 本地目录：老目录 `C:/D/下载/实验/数字设计/TEMU` 保持 `test-zk`（无 GUI）；在上一级新建 `C:/D/下载/实验/数字设计/TEMU-gui`（git worktree 对应 `gui-zk`）为图形界面版本。`main` 仍冻结在 `0cdc48b`。
+
+### 2026-12-24 · 吴林锦修复 trap 显示和镜像加载（rev-wlj）
+
+- 旧版执行 trap 时会在单步和 log.txt 中复用上一条指令的文本。现在明确写入 `trap`，保留原有结束状态和提示。
+- 按课件第 11 页对 inst.bin 和 data.bin 分别限制为 64 KiB。使用有上限的临时缓冲区，读取后关闭文件，校验通过才复制到对应段。空数据段允许，空指令段、超限、打开、读取或关闭失败均报错退出。
+- `python3 tests/review_cli.py` 增加边界回归。两段恰好满 64 KiB 时分别验证末字，任一段超出一字节时拒绝启动。文件描述符上限为 5 时旧版无法打开 data.bin，修复后正常。另检查空数据、空指令、缺失镜像和七份汇编的日志末行。
+- 分支自身 8 套、临时合入 #8 后 9 套回归均通过。为避免 WSL 捕获预期的断言退出导致超时，仅在本地运行 core14_cli 和 memory_review_cli 时调整测试子进程的核心转储限制，保留 45 秒超时和全部断言。七份汇编共执行 331 条指令，寄存器和写入内存与参考结果相符，组合版 191 条 Golden Trace 一致。
