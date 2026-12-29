@@ -26,7 +26,9 @@ module exe_stage (
     wire [`REG_BUS       ]      logicres;       // 保存逻辑运算的结果
     
     // 根据内部操作码aluop进行逻辑运算
-    assign logicres = (exe_aluop_i == `LoongArch32_ANDI )  ? (exe_src1_i & exe_src2_i) : `ZERO_WORD;
+    assign logicres = (exe_aluop_i == `LoongArch32_ANDI) ? (exe_src1_i & exe_src2_i) :
+                      (exe_aluop_i == `LoongArch32_ORI)  ? (exe_src1_i | exe_src2_i) :
+                      `ZERO_WORD;
 
     assign exe_wa_o   = exe_wa_i;
     assign exe_wreg_o = exe_wreg_i;

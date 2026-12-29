@@ -527,3 +527,11 @@ x 1 $bad   -> unknown register '$bad' / Invalid expression
   - 图形界面真实交互（Xvfb + xdotool，逐张截图核对）：单步/继续到 GOOD TRAP/复位、寄存器与内存查看（`wlj_review_mem` 8 个结果字与期望一致）、`*0x80010200` 内存监视点运行中自动暂停并继续到 trap、表达式 `0x8000 >> 3 ^ *0x80000000 = 0x15009004` 与 `1/0` 报错、Golden Trace 视图、32 个监视点池满拒绝、监视点运行中失效停用、`golden_trace.txt` 不可写时复位失败提示及恢复后可复位，全部符合预期。
   - 合并后缺失 `inst.bin`/`data.bin` 或 `inst.bin` 为目录时 GUI 干净报错退出（rc=1，旧版为断言中止）；仅只读目录导致 `log.txt` 无法打开时仍触发框架 `init_log` 断言（与 CLI 相同）。
 - 遗留：完整 CSR/ALE 异常模型；Golden Trace 未与实验四 testbench 联跑；GUI 无独立反汇编视图与 ELF 直接加载；trap 后状态栏 `$pc` 显示 trap 地址 +4（框架 `cpu_exec` 统一 `+4` 的既有行为）。
+
+### 2026-12-29 · 实验四 R1 · 吴林锦开发，待朱凯审核
+
+- 第 25 组选定 LA32 五级流水线。按 [八轮计划](lab4/开发计划.md) 从实验三最终版 `cb99f39` 开始，在 CPU/Mcpu 验证复位到首笔有效写回。
+- 组合 ROM 使用当前 PC，修正首拍提前取到 0x80000004 的问题。去掉 r4 的示例初值，同步释放复位，对齐顶层端口及调试输出，支持 ori 和 andi。同步 ROM 的相对路径、Vivado IP 元数据与初始化内容，避免默认工程沿用旧镜像。
+- [复测方法](../CPU/Mcpu/tests/README.md) 包含 TEMU 与 Vivado 2018.3 两条路径。wlj_r1.S 在 TEMU 的 0x80000020 命中 GOOD TRAP。默认工程行为仿真得到 7 笔写回。自动测试运行两次完整启动，中间插入一次未到写回就复位的启动，两份写回序列分别匹配参考。单独恢复旧取指模块时测试按预期在第一个地址报错。
+- `synth_design -top Loongarch32_Lite -part xc7z020clg400-1 -mode out_of_context` 完成，0 个错误，0 个严重警告。72 条普通警告均为暂未使用的 id_pc_i、rd2、mem_aluop_i 端口位。此结果限于首轮 CPU 核，不包含 SoC 布线、时序或实板验收。
+- 下轮朱凯开发其余运算指令与前推，吴林锦测试。

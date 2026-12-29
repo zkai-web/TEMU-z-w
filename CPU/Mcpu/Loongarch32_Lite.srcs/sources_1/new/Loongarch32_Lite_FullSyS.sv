@@ -1,6 +1,11 @@
+`timescale 1ns / 1ps
 module Loongarch32_Lite_FullSyS(
     input sys_clk,
-    input sys_rst_n
+    input sys_rst_n,
+    output wire [31:0] debug_wb_pc,
+    output wire        debug_wb_rf_wen,
+    output wire [4:0]  debug_wb_rf_wnum,
+    output wire [31:0] debug_wb_rf_wdata
     );
     
     logic cpu_clk;
@@ -18,16 +23,18 @@ module Loongarch32_Lite_FullSyS(
     .clk_in(sys_clk ));      // input clk_in
     
     // 将locked信号转为后级电路的复位信号rst_n
+    // Assert on loss of lock. Release only after two CPU clock edges.
+    logic reset_sync;
     always_ff @(posedge cpu_clk or negedge locked) begin
-        if(~locked) cpu_rst_n = 1'b0; 
-        else        cpu_rst_n = 1'b1;
+        if (!locked) begin
+            reset_sync <= 1'b0;
+            cpu_rst_n  <= 1'b0;
+        end else begin
+            reset_sync <= 1'b1;
+            cpu_rst_n  <= reset_sync;
+        end
     end
-    
-    wire [31:0] debug_wb_pc;       // 供调试使用的PC值，上板测试时务必删除该信号 
-    wire        debug_wb_rf_wen;   // 供调试使用的PC值，上板测试时务必删除该信号 
-    wire [ 4:0] debug_wb_rf_wnum;  // 供调试使用的PC值，上板测试时务必删除该信号 
-    wire [31:0] debug_wb_rf_wdata;  // 供调试使用的PC值，上板测试时务必删除该信号 
-    
+
      /* ---------TODO---------
      * 添加 data_ram 相关信号
      * 实例化 Loongarch32_Lite 中连接 data_ram 相关信号
