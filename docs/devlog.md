@@ -543,3 +543,10 @@ x 1 $bad   -> unknown register '$bad' / Invalid expression
 - 验证：本机 Vivado 2018.3 batch 在全新英文短路径临时目录运行 `CPU/Mcpu/tests/run_r1.tcl`，输出 `R1 PASS: two TEMU traces match, interrupted boot flushed`；`r1.trace` 为两次完整启动各 7 笔写回（均等于 `wlj_r1.expected`）+ 中间一次中断启动无残留写回 + `DONE`。另按 `wlj_r1.S` 手算 7 笔写回一致。详见 [R1 复测记录](lab4/R1复测记录.md)。
 - 遗留：R1 仅覆盖 `ori`/`andi` 与基础通路；`top.v` 改为 debug-only 端口，R5 上板前需恢复 UART 端口并处理 `debug_wb_*`。
 - 下一步（R2）：朱凯补其余运算/立即数指令与前推，吴林锦写 T1/T2。
+
+### 2027-01-01 · 分支更名 lab4-zk 并验证远端推送
+
+- 目标：将实验四集成分支由 `lab4` 更名为 `lab4-zk`，确认远端该分支可正常接收推送。
+- 实际完成：本地分支更名并把上游切到 `origin/lab4-zk`；远端新建 `refs/heads/lab4-zk`（沿用 `988a7cc`）并删除旧 `refs/heads/lab4`，`lab4-r01` 标签保留。本条追加仅为推送记录，RTL 代码零改动。
+- 验证：本机代理对 `github.com:443` 的 git 通道返回 502/Empty reply（直连超时），同一代理下 GitHub REST API 可达；按团队约定走 Git Data API 推送本提交与附注标签 `lab4-r02`，随后核对 `refs/heads/lab4-zk` 与 `refs/tags/lab4-r02^{}` 均指向本提交，旧 `refs/heads/lab4` 为 404。
+- 遗留：无。后续 R2 起继续在该分支推送。
