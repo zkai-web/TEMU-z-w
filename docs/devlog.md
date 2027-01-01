@@ -535,3 +535,11 @@ x 1 $bad   -> unknown register '$bad' / Invalid expression
 - [复测方法](../CPU/Mcpu/tests/README.md) 包含 TEMU 与 Vivado 2018.3 两条路径。wlj_r1.S 在 TEMU 的 0x80000020 命中 GOOD TRAP。默认工程行为仿真得到 7 笔写回。自动测试运行两次完整启动，中间插入一次未到写回就复位的启动，两份写回序列分别匹配参考。单独恢复旧取指模块时测试按预期在第一个地址报错。
 - `synth_design -top Loongarch32_Lite -part xc7z020clg400-1 -mode out_of_context` 完成，0 个错误，0 个严重警告。72 条普通警告均为暂未使用的 id_pc_i、rd2、mem_aluop_i 端口位。此结果限于首轮 CPU 核，不包含 SoC 布线、时序或实板验收。
 - 下轮朱凯开发其余运算指令与前推，吴林锦测试。
+
+### 2027-01-01 · 实验四 R1 复测通过（朱凯）
+
+- 目标：复测吴林锦 R1 提交 `65eeeba`（LA32 五级流水线复位→取指→写回），判断是否需要修正。
+- 实际完成：`lab4` 快进合并 `origin/dev-wlj@65eeeba` 并推送；本地 `实验四\代码` 作为 `lab4` 的 worktree。复测未发现缺陷，代码零改动，仅追加复测记录。
+- 验证：本机 Vivado 2018.3 batch 在全新英文短路径临时目录运行 `CPU/Mcpu/tests/run_r1.tcl`，输出 `R1 PASS: two TEMU traces match, interrupted boot flushed`；`r1.trace` 为两次完整启动各 7 笔写回（均等于 `wlj_r1.expected`）+ 中间一次中断启动无残留写回 + `DONE`。另按 `wlj_r1.S` 手算 7 笔写回一致。详见 [R1 复测记录](lab4/R1复测记录.md)。
+- 遗留：R1 仅覆盖 `ori`/`andi` 与基础通路；`top.v` 改为 debug-only 端口，R5 上板前需恢复 UART 端口并处理 `debug_wb_*`。
+- 下一步（R2）：朱凯补其余运算/立即数指令与前推，吴林锦写 T1/T2。
