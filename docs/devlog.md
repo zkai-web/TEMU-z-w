@@ -565,3 +565,10 @@ x 1 $bad   -> unknown register '$bad' / Invalid expression
 - 验证：本机 Vivado 2018.3 在全新英文短路径临时目录运行 `CPU/Mcpu/tests/alu/run_alu.ps1`：实验一向量 `ALL TESTS PASSED (118/118)`；`t1` `ALU PASS: 30 instructions, 29 TEMU writes`；`t2` `ALU PASS: 31 instructions, 30 TEMU writes`；两份 trace 与 `expected` 数值逐行一致。运行原 `run_r1.tcl`：`R1 PASS: two TEMU traces match, interrupted boot flushed`。另用独立 Python 解释器直接读 `t1/t2_inst.coe`、按 LA32 语义重算写回，与 expected 逐行一致（31 字/29 笔、32 字/30 笔）。本机未复跑 `check_temu.sh`（需 Linux/VM 与交叉工具链）。
 - 遗留：前推 MEM 路径在 R3 加入 Load 后须处理 load-use 暂停且不能前推 EX 阶段算出的地址；EX→ID 组合前推路径留待 R6 综合关注时序；`top.v` 仍为 debug-only 端口，R5/R6 处理。
 - 下一步（R3）：吴林锦接 RAM、补 4 条访存与 3 条分支，朱凯准备 T3/T4 审核。
+
+### 2027-01-02 · 补跑 check_temu.sh 并确认通过（朱凯）
+
+- 目标：在虚拟机环境补跑 `CPU/Mcpu/tests/alu/check_temu.sh`，确认 TEMU 与 `loongarch_sc` 重编译、T1/T2 重汇编、模拟器运行、trace/COE 比对全链路可执行。
+- 实际完成：仅更新 `docs/lab4/R2_ALU复测记录.md` 与本次 devlog，RTL 及测试代码零改动。宿主工作树为 CRLF（`core.autocrlf=true`），脚本在 LF 下才能正确执行；从 git 对象导出纯 LF 临时副本经 `temu-dev` 虚拟机共享目录运行脚本。
+- 验证：`bash .../check_temu.sh` 退出码 0；T1 `PASS t1: 29 writebacks and both COEs`（`HIT GOOD TRAP at $pc = 0x80000078`），T2 `PASS t2: 30 writebacks and both COEs`（`HIT GOOD TRAP at $pc = 0x8000007c`）；`t1/t2.trace` 与 expected 一致，`t1/t2_inst.coe`、`t1/t2_data.coe` 与仓库内 COE 一致。
+- 遗留：无。后续 R3 起继续。

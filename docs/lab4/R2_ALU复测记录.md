@@ -20,7 +20,10 @@
 - 本机 Vivado 2018.3（`C:\D\yingyong\Vivado\2018.3\bin`，含 `xvlog/xelab/xsim`），在全新的英文短路径临时副本上执行（避免中文路径）。
 - 实验一向量 + T1/T2：`run_alu.ps1 -Work <临时目录>`。本机 PowerShell 限制脚本执行，实际以 `powershell -NoProfile -ExecutionPolicy Bypass -File run_alu.ps1 -Work ...` 运行。
 - R1 回归：`vivado.bat -mode batch -source CPU/Mcpu/tests/run_r1.tcl`。
-- 未在 Windows 上跑 `check_temu.sh`（需要 LA32 交叉工具链与 Linux/VM 环境）；改用独立 Python 解释器从 COE 重算 T1/T2 写回做旁证（见第 4 节）。
+- Windows 宿主缺 LA32 交叉工具链与 readline，改在 Vagrant 虚拟机 `temu-dev`（Ubuntu 22.04，工具链在 `/opt/la32/bin`）中补跑 `check_temu.sh`：
+  - 从 git 对象导出一份纯 LF 的临时副本挂进虚拟机（宿主工作树因 `core.autocrlf=true` 为 CRLF，会令 `set -euo pipefail` 报 `invalid option name`，属工作树换行转换问题，仓库内 blob 本身为 LF）；
+  - 执行 `bash .../CPU/Mcpu/tests/alu/check_temu.sh`，在隔离临时目录重新编译 TEMU 与 `loongarch_sc`，分别重新汇编/链接 T1、T2 并跑模拟器。
+  - 另用独立 Python 解释器从 COE 重算 T1/T2 写回做旁证（见第 4 节）。
 
 ## 3. 实测结果
 
@@ -30,6 +33,7 @@
 | T1（30 条指令 / 29 笔写回） | 每拍取指地址、r0、写使能检查 + 写回逐笔匹配 | `ALU PASS: 30 instructions, 29 TEMU writes`，`t1.trace` 29 行与 `t1.expected` 内容一致 | PASS |
 | T2（31 条指令 / 30 笔写回） | 同上 | `ALU PASS: 31 instructions, 30 TEMU writes`，`t2.trace` 30 行与 `t2.expected` 内容一致 | PASS |
 | R1 回归（`run_r1.tcl`） | 两次完整启动各 7 笔写回 + 中断启动无残留 + DONE | `R1 PASS: two TEMU traces match, interrupted boot flushed` | PASS |
+| `check_temu.sh`（虚拟机 `temu-dev`） | T1/T2 各自重编译、模拟器 `HIT GOOD TRAP`、写回与 expected 一致、两份 COE 与仓库一致 | `PASS t1: 29 writebacks and both COEs`，`HIT GOOD TRAP at $pc = 0x80000078`；`PASS t2: 30 writebacks and both COEs`，`HIT GOOD TRAP at $pc = 0x8000007c`；退出码 0 | PASS |
 
 说明：`t1/t2.expected` 为 CRLF 行尾，xsim 生成的 `.trace` 为 LF，直接用 `diff` 会显示行行不同，但逐行数值完全一致。
 
@@ -53,4 +57,4 @@
   1. 前推对 MEM 阶段直接取 `mem_dreg_o`，当前 `mem_stage` 只是透传算术结果；R3 加 `ld.w/ld.b` 后必须处理 load-use 暂停，且不能把一条 load 在 EX 阶段算出的地址当作加载数据前推；
   2. 前推路径为组合逻辑（EX 结果 → ID 源操作数 → ID/EX 寄存器），功能仿真通过；R6 综合时要关注该路径时序（50MHz），必要时改到 EX 级做前推或加约束；
   3. `top.v` 仍为 debug-only 端口，R5/R6 上板前要恢复 UART 端口并处理 `debug_wb_*`；
-  4. `check_temu.sh` 尚未在本机复跑，待 Linux/虚拟机环境补跑（或由开发者在自己的环境确认）。
+  4. `check_temu.sh` 已在虚拟机 `temu-dev` 补跑通过（见第 3 节）；注意宿主机工作树因 `core.autocrlf=true` 带 CRLF，若直接从共享目录执行脚本会因 CRLF 失败，需用 LF 副本或在仓库加 `.gitattributes` 固定 `*.sh text eol=lf`。
