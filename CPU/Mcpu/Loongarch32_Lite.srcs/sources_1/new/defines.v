@@ -50,6 +50,7 @@
 `define LoongArch32_XOR             8'h1E 
 `define LoongArch32_SLT             8'h26
 `define LoongArch32_SLTU            8'h27  
+`define LoongArch32_SLTI            8'h28
 `define LoongArch32_LD_B            8'h90 
 `define LoongArch32_LD_W            8'h92 
 `define LoongArch32_ST_B            8'h98 

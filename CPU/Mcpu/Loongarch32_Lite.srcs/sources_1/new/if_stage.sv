@@ -21,7 +21,7 @@ module if_stage (
         end
     end
     
-    assign iaddr = (~cpu_rst_n) ? `PC_INIT : pc_next;    // 获得访问指令存储器的地址
+    assign iaddr = (~cpu_rst_n) ? `PC_INIT : pc;    // 获得访问指令存储器的地址
     
     assign debug_wb_pc = pc;   // 上板测试时务必删除该语句
     

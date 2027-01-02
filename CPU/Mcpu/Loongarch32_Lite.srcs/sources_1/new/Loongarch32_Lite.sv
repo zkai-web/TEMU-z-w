@@ -82,10 +82,21 @@ module Loongarch32_Lite(
         .id_inst(id_inst_i), .id_pc(id_pc_i), .id_debug_wb_pc(id_debug_wb_pc_i)
     );
 
+    // Forward to ID before the operand registers. EX is the youngest writer.
+    // Also bypass WB when the register file is read on its write edge.
+    wire [`REG_BUS] src_rj = (ra1 == `REG_NOP) ? `ZERO_WORD :
+                             (exe_wreg_o && exe_wa_o == ra1) ? exe_wd_o :
+                             (mem_wreg_o && mem_wa_o == ra1) ? mem_dreg_o :
+                             (wb_wreg_o  && wb_wa_o  == ra1) ? wb_wd_o : rd1;
+    wire [`REG_BUS] src_rk = (ra2 == `REG_NOP) ? `ZERO_WORD :
+                             (exe_wreg_o && exe_wa_o == ra2) ? exe_wd_o :
+                             (mem_wreg_o && mem_wa_o == ra2) ? mem_dreg_o :
+                             (wb_wreg_o  && wb_wa_o  == ra2) ? wb_wd_o : rd2;
+
     id_stage id_stage0(.id_pc_i(id_pc_i), 
         .id_inst_i(id_inst_i),
         .id_debug_wb_pc(id_debug_wb_pc_i),
-        .rd1(rd1), .rd2(rd2), 	  
+        .rd1(src_rj), .rd2(src_rk),
         .ra1(ra1), .ra2(ra2), 
         .id_aluop_o(id_aluop_o), .id_alutype_o(id_alutype_o),
         .id_src1_o(id_src1_o), .id_src2_o(id_src2_o),

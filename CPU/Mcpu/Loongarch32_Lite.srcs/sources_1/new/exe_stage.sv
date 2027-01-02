@@ -22,18 +22,34 @@ module exe_stage (
 
     // 直接传到下一阶段
     assign exe_aluop_o = exe_aluop_i;
-    
-    wire [`REG_BUS       ]      logicres;       // 保存逻辑运算的结果
-    
-    // 根据内部操作码aluop进行逻辑运算
-    assign logicres = (exe_aluop_i == `LoongArch32_ANDI )  ? (exe_src1_i & exe_src2_i) : `ZERO_WORD;
+    // Lab 1 uses a separate 4-bit control encoding. Word sums wrap modulo 2^32.
+    logic [3:0] alu_control;
+    always_comb begin
+        case (exe_aluop_i)
+            `LoongArch32_ANDI:     alu_control = 4'h0; // AND
+            `LoongArch32_OR,
+            `LoongArch32_ORI,
+            `LoongArch32_LU12I_W:  alu_control = 4'h1; // OR (lu12i.w uses r0)
+            `LoongArch32_XOR:      alu_control = 4'h2;
+            `LoongArch32_SRL_W:    alu_control = 4'h6;
+            `LoongArch32_ADD_W,
+            `LoongArch32_ADDI_W,
+            `LoongArch32_PCADDU12I: alu_control = 4'hb; // ADDU
+            `LoongArch32_SLTI:     alu_control = 4'he; // signed SLT
+            default:               alu_control = 4'h0;
+        endcase
+    end
+
+    wire [`REG_BUS] alu_result;
+    alu alu0 (
+        .A(exe_src1_i), .B(exe_src2_i), .aluop(alu_control),
+        .alures(alu_result), .ZF(), .OF()
+    );
 
     assign exe_wa_o   = exe_wa_i;
     assign exe_wreg_o = exe_wreg_i;
-    
-    // 根据操作类型alutype确定执行阶段最终的运算结果（既可能是待写入目的寄存器的数据，也可能是访问数据存储器的地址）
-    assign exe_wd_o = (exe_alutype_i == `LOGIC    ) ? logicres  : `ZERO_WORD;
-    
+    assign exe_wd_o   = (exe_alutype_i == `NOP) ? `ZERO_WORD : alu_result;
+
     assign debug_wb_pc = exe_debug_wb_pc;    // 上板测试时务必删除该语句 
 
 endmodule

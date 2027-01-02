@@ -1,7 +1,12 @@
+`timescale 1ns / 1ps
 module tb_Loongarch32_Lite_FullSyS();
     // 时钟与复位信号
     logic sys_clk = 0;
-    logic sys_rst_n = 1;
+    logic sys_rst_n = 0;
+    initial begin
+        repeat (20) @(negedge sys_clk);
+        sys_rst_n = 1;
+    end
     initial forever #5 sys_clk = ~sys_clk;
     
     // SoC
@@ -27,7 +32,7 @@ module tb_Loongarch32_Lite_FullSyS();
     always @(posedge cpu_clk) begin
 	   if(debug_wb_rf_wen && debug_wb_rf_wnum!=5'd0) begin
 	       $display("--------------------------------------------------------------");
-           $display("[%t]ns",$time/1000);
+           $display("[%0d ns]", $time);
            $display("reference: PC = 0x%8h, wb_rf_wnum = 0x%2h, wb_rf_wdata = 0x%8h",
                       debug_wb_pc, debug_wb_rf_wnum, debug_wb_rf_wdata);
            $display("--------------------------------------------------------------");    

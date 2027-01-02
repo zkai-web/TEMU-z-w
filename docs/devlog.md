@@ -1,6 +1,14 @@
 # 开发日志（实验三 · TEMU / LoongArch32）
 
-> 以下按时间保留历史记录。旧“四人协作 / main 冻结 / 分支指令必须先改 pc += 4”等安排已由两人协作约定覆盖；当前进度以末尾的 2026-12-20 开发记录及对应对接文档为准。
+> 旧四人分工和固定日期已由两人协作约定覆盖。历史记录仍按原日期保留。
+
+## 2026-12-23 · 吴林锦开发 Golden Trace
+
+- 从 `main@0cdc48b` 更新 `dev-wlj`。先提交[开发规划](开发规划_2026-12-23_GoldenTrace.md)，再开发自编汇编、写回记录和验收脚本。#7 保持独立。
+- 12 条写通用寄存器的指令统一调用 `write_gpr`。每次有效写回都记录执行前的虚拟 PC、寄存器号与写回值，保留重复写入。排除写 r0、分支、Store 和 trap。启动时新建或清空 `golden_trace.txt`，暂停时保留并刷新，输出失败返回非零。
+- [复现命令和格式](../TEMU/README.md)见第 3 节。自编 `wlj_trace.S` 覆盖全部 17 条指令，结束 PC 为 `0x80000058`。在干净副本运行 `python3 tests/golden_trace_cli.py`，连续、单步、监视点续跑的 15 行记录均与手算文件逐字节一致。另验证提前退出、重启、打开与写入失败、暂停期间可读、关闭 DEBUG 和 LOG_FILE 后仍输出相同结果。
+- 回归通过。表达式 31 项、监视点接口 243 个断言、调试 CLI 5 组、监视点 CLI 8 组、core14 6 组、随机三条 31 个结果和分支端点、访存 mem.S 与 28 个结果及 10 个异常用例、转换工具 8 正常及 12 错误用例。临时组合 #7 的版本也通过 Trace 与随机三条专项。
+- 本轮对照实验四 testbench 核对字段，未联跑硬件仿真。朱凯审核时可检查同值写入、r0 和循环的两条同 PC 记录。
 
 ## 一、老师要求的"日志"到底是什么
 
@@ -460,3 +468,92 @@ x 1 $bad   -> unknown register '$bad' / Invalid expression
 - 踩坑：第一次把 `slti` 写在 `_2byte_opcode_table` 的 `0x08` 行第二格（实际槽位 0x09），编译不报错但运行 rand3 第一条 slti 即 `inv`；该行首格对应槽位 0x08，改正后通过。
 - 新增 `loongarch_sc/src/rand3.S`（31 个结果字）与 `tests/random3_cli.py`。VM 实测：`make` `-Wall -Werror` 零警告；random3_cli PASS 31 个结果字（slti 正负 / ±2048 边界 / INT_MIN；srl.w 逻辑右移高位移入 0、移位量 0/31/32/33 取低 5 位；bgeu 相等/大于/小于/0xffffffff 无符号边界/r0/后向循环）与 bgeu ±offs16 两端编码及目标 PC；回归 core14_cli 6 组、review_cli 5 组、watchpoint_cli 8 组、memory_review_cli 3 组全过。
 - 遗留：Golden Trace（15 分）、可选 GUI（5 分）、表达式位运算与解引用监视、完整 CSR/ALE 异常模型未做；`main` 保持冻结，本次只推 `test-zk`。
+
+### 2026-12-22 · 吴林锦审核第 25 组随机指令（rev-wlj）
+
+- 审核朱凯的 `test-zk@9403bd3`，核心提交为 `462a5b7`。[审核记录](https://github.com/zkai-web/TEMU-z-w/pull/6#pullrequestreview-6452107521)包括指令语义和复现结果。#5 合入 rev-wlj 后经 #4 合入 main，#3 随提交历史合入。#6 将朱凯的随机指令合入 main，基线为 `0cdc48b`。
+- 按 LA32 手册核对 slti 的有符号比较、srl.w 的低 5 位移位量和 bgeu 的无符号比较与跳转目标。三条指令的执行结果正确。3R 的 rk 统一通过 reg 字段写入和读取，原来写 imm、读 reg 的两个字段是同一联合体中的 uint32_t，行为保持不变。
+- rand3.S 结果 [10] 原来以 -5 < -10 向 r0 写 0，不能检测错误写入。改为 -5 < -4 尝试写 1，期望读回 0。隔离副本中临时取消 slti 后的 r0 清零，旧用例仍读到 0，新用例读到 1，正常版本读回 0。另修正结果 [3] 对无符号比较的注释。
+- 本机 WSL 复跑 random3_cli（31 个结果字及 bgeu 两端）、core14_cli（6 组）、review_cli（5 组）、watchpoint_cli（8 组）、memory_review_cli（mem.S、28 个结果、10 个异常用例）、convert_regression（8 正常、12 错误）、expr_regression（31 项）、watchpoint_regression（243 个断言），全部通过。隔离检查另用固定种子 20261222 生成三条指令各 160 组输入，修正前后各 480 个结果与 Python 参考值一致。已恢复 logic.S 镜像。
+
+### 2026-12-24 · 朱凯审核 Golden Trace 并同步 test-zk（tag v0.8-trace）
+
+- 审核 `dev-wlj@1943c5d`（含 `9bc97a5` 规划、`cb4b59d` 写回记录与样例、`1943c5d` 文档），基线 `0cdc48b` 已包含我方 `test-zk@9403bd3`，将 `test-zk` 快进到 `1943c5d`。
+- 逐项核对：`write_gpr(rd, value)` 在 `rd==0` 时直接返回（写 r0 不记录、不改寄存器）；其余先 `reg_w(rd)=value` 再 `fprintf("%08x %02x %08x\n", cpu.pc, rd, value)` 并 `fflush`，记录的是执行前虚拟 PC（`exec` 不改 `cpu.pc`，循环末尾统一 +4，分支/Store/trap 均不经过 `write_gpr`）。12 条写 GPR 指令（or/add.w/xor/srl.w/ori/andi/addi.w/slti/ld.w/ld.b/lu12i.w/pcaddu12i）全部改走该函数，无遗漏；`ld.w/ld.b` 目标为 r0 时仍先完成访存检查，符合预期。`golden_trace.txt` 在 `restart()` 后、`ui_mainloop()` 前以 `"w"` 打开，EOF 正常关闭；打开失败返回 1，`fprintf/fflush` 失败 `perror` 后 `exit(EXIT_FAILURE)`，关闭失败返回 1。`.gitignore` 与 `make clean` 均覆盖生成文件。
+- 发现遗漏：吴林锦 12-22 的审核提交 `434b1f4`（`rand3.S` 结果 [10] 改 `-5 < -4` 真正检测 r0 保护、结果 [3] 注释修正、`3r-type.c` `op_src2->imm` 改 `->reg`、devlog 12-22 条）只在 `rev-wlj`，未进 `main`/`dev-wlj`。已 `git cherry-pick 434b1f4` 到 `test-zk`（`6d092f2`，保留原作者），补上该弱用例修复。
+- VM 实测：`make -B` `-Wall -Werror` 零警告；`golden_trace_cli.py` 5 组全过（连续/单步/监视点续跑 15 行逐字节一致、提前 EOF 只留 2 行、重启清空、调试命令不产生记录、打开/写入失败返回非零）；`random3_cli` 31 个结果字与 bgeu 两端、`core14_cli` 6 组、`review_cli` 5 组、`watchpoint_cli` 8 组、`memory_review_cli` 3 组、`convert_regression` 13 组、UBSan `expr_regression` 31 项、`watchpoint_regression` 243 项全过。
+- 遗留：可选 GUI（5 分）、表达式位运算与一元 `*` 解引用、完整 CSR/ALE 异常模型；Golden Trace 尚未与实验四 testbench 联跑。`main` 仍停在 `0cdc48b`（未含本次 Golden Trace 与 12-22 审核修复），本次只推 `test-zk` 与标签。
+
+### 2026-12-24 · 朱凯补全表达式求值（位运算/比较/移位/取模/一元 * 解引用）（tag v0.9-expr）
+
+- 无图形界面版本（`test-zk`）补齐表达式求值的剩余能力：新增 `& | ^ ~ << >> %` 与无符号关系运算符 `< <= > >=`，补齐 C 语言优先级层次（`||` < `&&` < `|` < `^` < `&` < `== !=` < `< <= > >=` < `<< >>` < `+ -` < `* / %`），全部左结合；移位量取低 5 位（`v2 & 31`），避免 C 未定义行为，与 LA32 移位语义一致。
+- 实现选做任务 2 指针解引用：`*expr` 一元运算符，按表达式位置区分乘法与解引用（位于表达式首、`(` 或一元/二元运算符之后为解引用）；地址先 `& 0x7FFFFFFF` 取物理地址，再 `mem_read(phys, 4)` 读一个 32 位字，跨 burst 边界与越界前先检查并报 `cannot dereference ...`（不触发框架 Assert）；短路分支中的解引用只解析不访存。
+- `p`、`x`、`w` 命令共用 `expr()`，因此 `p *0x80400100`、`x 4 *$sp`、`w *0x80400100`（监视内存字变化）自动可用；监视点每步重算表达式的既有机制不变。
+- 测试：`tests/expr_regression.c` 由 31 项扩到 63 项（位运算/移位/取模/关系/优先级/解引用/越界/短路，UBSan 零失败）；新增 `tests/expr_ext_cli.py` 3 组：CLI 下位运算优先级、`p *0x80000000` 与 `x 1 0x80000000` 结果一致且越界拒绝、`w *0x80400100` 在 `mem.S` 的 `st.w` 后触发（Old=0，New=0x12345678，PC 0x80000010）。
+- VM 实测：`make -B` `-Wall -Werror` 零警告；`expr_ext_cli` 3 组、`watchpoint_cli` 8 组、`golden_trace_cli` 5 组、`core14_cli` 6 组、`review_cli` 5 组、`random3_cli` 2 组、`memory_review_cli` 3 组、`convert_regression` 13 组全过；UBSan `expr_regression` 63 项、`watchpoint_regression` 243 项零失败。注意 `expr.c` 现已调用 `mem_read`，单独编译 `watchpoint_regression` 等接口回归时需一并链接 `memory.c`、`dram.c`。
+- 遗留：可选图形界面（另建 `gui-zk` 分支实现，`test-zk` 保持无 GUI）、完整 CSR/ALE 异常模型；`main` 仍冻结在 `0cdc48b`。
+
+### 2026-12-24 · 朱凯新增图形界面分支 gui-zk（GTK3，无 GUI 版仍在 test-zk）（tag v1.0-gui）
+
+- 分支：`gui-zk` 从 `test-zk@1551146` 拉出，保留全部无 GUI 功能和测试；`test-zk` 保持无图形界面完整版不变。界面依赖 GTK3（VM 安装 `libgtk-3-dev pkg-config`，另装 `xvfb xdotool imagemagick fonts-wqy-zenhei` 用于无显示验收）。
+- 新增 `temu/src/gui/gui.c`（GTK3 前端，约 780 行），链接全部核心模块，仅排除 `main.c` 与 `monitor/ui.c`：
+  - 工具栏：单步 (si)、继续运行 (c)、复位 (restart)；复位清空内存/寄存器、重新载入 inst.bin/data.bin、清空 golden_trace.txt 并按原表达式恢复监视点。
+  - 寄存器表：`$pc` + `$r0..$r31`（名称/十六进制/十进制）每步刷新。
+  - 内存查看：起始地址走 `expr()` 支持表达式，1..256 个 4 字节字，越界拒绝。
+  - 监视点：按表达式添加、列表显示编号/状态/值/表达式、选中删除；`do_execute` 前后快照对比，触发时日志输出 Old/New 并暂停，表达式失效显示“已停用”。
+  - 表达式求值：直接调用 `expr()`，与新补全的位运算/比较/移位/一元 `*` 解引用一致。
+  - Golden Trace：每次刷新读取 `golden_trace.txt` 显示；底部运行日志同步记录单步 PC、指令汇编、陷阱与监视点事件。
+  - 隐藏验收模式 `--selftest`：在 Xvfb 下自动执行 18 项检查（初始状态、4 次单步 logic.S 结果、继续到 GOOD TRAP、复位清空、GUI 添加/触发/删除监视点、Trace 显示、表达式 0xF0&0x3C、内存查看 4 字、`*0x80000000` 解引用与内存表一致）。
+- 其它改动：`monitor/watchpoint.h/.c` 增加只读访问器 `watchpoint_head()` 供 GUI 遍历活动监视点；`Makefile` 增加 `gui` / `run-gui` 目标（pkg-config 取 GTK3 编译与链接参数），默认 `make` 仍构建命令行版 `build/temu`；`README.md` 第 4 节写图形界面安装、构建、功能与测试；新增 `tests/gui_cli.py` 封装 Xvfb 自测。
+- 验证（VM Ubuntu 22.04 / gcc 11.4 / GTK 3.24.33）：`make -B gui` 与 `make -B build/temu` 在 `-Wall -Werror` 下零警告；`tests/gui_cli.py` PASS（18 项）；Xvfb 截图确认中文界面布局正常；CLI 回归 `watchpoint_cli` 8 组、`core14_cli` 6 组、`golden_trace_cli` 5 组通过。
+- 本地目录：老目录 `C:/D/下载/实验/数字设计/TEMU` 保持 `test-zk`（无 GUI）；在上一级新建 `C:/D/下载/实验/数字设计/TEMU-gui`（git worktree 对应 `gui-zk`）为图形界面版本。`main` 仍冻结在 `0cdc48b`。
+
+### 2026-12-24 · 吴林锦修复 trap 显示和镜像加载（rev-wlj）
+
+- 旧版执行 trap 时会在单步和 log.txt 中复用上一条指令的文本。现在明确写入 `trap`，保留原有结束状态和提示。
+- 按课件第 11 页对 inst.bin 和 data.bin 分别限制为 64 KiB。使用有上限的临时缓冲区，读取后关闭文件，校验通过才复制到对应段。空数据段允许，空指令段、超限、打开、读取或关闭失败均报错退出。
+- `python3 tests/review_cli.py` 增加边界回归。两段恰好满 64 KiB 时分别验证末字，任一段超出一字节时拒绝启动。文件描述符上限为 5 时旧版无法打开 data.bin，修复后正常。另检查空数据、空指令、缺失镜像和七份汇编的日志末行。
+- 分支自身 8 套、临时合入 #8 后 9 套回归均通过。为避免 WSL 捕获预期的断言退出导致超时，仅在本地运行 core14_cli 和 memory_review_cli 时调整测试子进程的核心转储限制，保留 45 秒超时和全部断言。七份汇编共执行 331 条指令，寄存器和写入内存与参考结果相符，组合版 191 条 Golden Trace 一致。
+
+### 2026-12-26 · 最终提交版：合并 rev-wlj 修复到 GUI 版（final-zk，tag v1.1-final）
+
+- 以 `gui-zk@6ef5712`（`test-zk@1551146` + GTK3 图形界面）为基线，合并 `origin/rev-wlj@ac096bd`（吴林锦 trap 反汇编显示与 inst.bin/data.bin 各 64 KiB 校验），合并提交 `be41b39`；仅 `docs/devlog.md` 一处冲突，保留双方记录。新建分支 `final-zk` 作为最终提交版，打附注标签 `v1.1-final`。
+- 最终版包含：17 条 LoongArch32 指令（必做 14 条 + 第 25 组 `slti`/`srl.w`/`bgeu`）、单步/寄存器/内存扫描、表达式求值（位运算/比较/移位/取模/一元 `*` 内存解引用）、监视点、Golden Trace、GTK3 图形界面（`make gui`）；`main` 仍冻结在 `0cdc48b`。
+- 全面复测（Vagrant VM `temu-dev`，`TEMU-gui` 经 VirtualBox 临时共享目录挂载到 `/temu-gui`）：
+  - 构建：`make -B gui`、`make -B build/temu`、默认 `make` 均 0 警告 0 错误。
+  - `tests/` 下 9 套自动化全部通过：`review_cli`、`golden_trace_cli`、`random3_cli`、`core14_cli`、`watchpoint_cli`、`memory_review_cli`、`convert_regression`、`expr_ext_cli`、`gui_cli`（18 项）。
+  - UBSan：`expr_regression` 63 项 0 失败；`watchpoint_regression` 243 项 0 失败。
+  - 深度测试 19/19 通过：64 KiB 镜像与 fd 上限、trap 首条/逐条前驱显示、`slti` 边界、300 组随机 ALU 差分、200 组随机分支差分、12 条写 GPR 指令 Golden Trace 逐行核对、500 条随机表达式与 Python 参考一致、监视点运行中失效等。
+  - 图形界面真实交互（Xvfb + xdotool，逐张截图核对）：单步/继续到 GOOD TRAP/复位、寄存器与内存查看（`wlj_review_mem` 8 个结果字与期望一致）、`*0x80010200` 内存监视点运行中自动暂停并继续到 trap、表达式 `0x8000 >> 3 ^ *0x80000000 = 0x15009004` 与 `1/0` 报错、Golden Trace 视图、32 个监视点池满拒绝、监视点运行中失效停用、`golden_trace.txt` 不可写时复位失败提示及恢复后可复位，全部符合预期。
+  - 合并后缺失 `inst.bin`/`data.bin` 或 `inst.bin` 为目录时 GUI 干净报错退出（rc=1，旧版为断言中止）；仅只读目录导致 `log.txt` 无法打开时仍触发框架 `init_log` 断言（与 CLI 相同）。
+- 遗留：完整 CSR/ALE 异常模型；Golden Trace 未与实验四 testbench 联跑；GUI 无独立反汇编视图与 ELF 直接加载；trap 后状态栏 `$pc` 显示 trap 地址 +4（框架 `cpu_exec` 统一 `+4` 的既有行为）。
+
+### 2026-12-29 · 实验四 R1 · 吴林锦开发，待朱凯审核
+
+- 第 25 组选定 LA32 五级流水线。按 [八轮计划](lab4/开发计划.md) 从实验三最终版 `cb99f39` 开始，在 CPU/Mcpu 验证复位到首笔有效写回。
+- 组合 ROM 使用当前 PC，修正首拍提前取到 0x80000004 的问题。去掉 r4 的示例初值，同步释放复位，对齐顶层端口及调试输出，支持 ori 和 andi。同步 ROM 的相对路径、Vivado IP 元数据与初始化内容，避免默认工程沿用旧镜像。
+- [复测方法](../CPU/Mcpu/tests/README.md) 包含 TEMU 与 Vivado 2018.3 两条路径。wlj_r1.S 在 TEMU 的 0x80000020 命中 GOOD TRAP。默认工程行为仿真得到 7 笔写回。自动测试运行两次完整启动，中间插入一次未到写回就复位的启动，两份写回序列分别匹配参考。单独恢复旧取指模块时测试按预期在第一个地址报错。
+- `synth_design -top Loongarch32_Lite -part xc7z020clg400-1 -mode out_of_context` 完成，0 个错误，0 个严重警告。72 条普通警告均为暂未使用的 id_pc_i、rd2、mem_aluop_i 端口位。此结果限于首轮 CPU 核，不包含 SoC 布线、时序或实板验收。
+- 下轮朱凯开发其余运算指令与前推，吴林锦测试。
+
+### 2027-01-01 · 实验四 R1 复测通过（朱凯）
+
+- 目标：复测吴林锦 R1 提交 `65eeeba`（LA32 五级流水线复位→取指→写回），判断是否需要修正。
+- 实际完成：`lab4` 快进合并 `origin/dev-wlj@65eeeba` 并推送；本地 `实验四\代码` 作为 `lab4` 的 worktree。复测未发现缺陷，代码零改动，仅追加复测记录。
+- 验证：本机 Vivado 2018.3 batch 在全新英文短路径临时目录运行 `CPU/Mcpu/tests/run_r1.tcl`，输出 `R1 PASS: two TEMU traces match, interrupted boot flushed`；`r1.trace` 为两次完整启动各 7 笔写回（均等于 `wlj_r1.expected`）+ 中间一次中断启动无残留写回 + `DONE`。另按 `wlj_r1.S` 手算 7 笔写回一致。详见 [R1 复测记录](lab4/R1复测记录.md)。
+- 遗留：R1 仅覆盖 `ori`/`andi` 与基础通路；`top.v` 改为 debug-only 端口，R5 上板前需恢复 UART 端口并处理 `debug_wb_*`。
+- 下一步（R2）：朱凯补其余运算/立即数指令与前推，吴林锦写 T1/T2。
+
+### 2027-01-01 · 分支更名 lab4-zk 并验证远端推送
+
+- 目标：将实验四集成分支由 `lab4` 更名为 `lab4-zk`，确认远端该分支可正常接收推送。
+- 实际完成：本地分支更名并把上游切到 `origin/lab4-zk`；远端新建 `refs/heads/lab4-zk`（沿用 `988a7cc`）并删除旧 `refs/heads/lab4`，`lab4-r01` 标签保留。本条追加仅为推送记录，RTL 代码零改动。
+- 验证：本机代理对 `github.com:443` 的 git 通道返回 502/Empty reply（直连超时），同一代理下 GitHub REST API 可达；按团队约定走 Git Data API 推送本提交与附注标签 `lab4-r02`，随后核对 `refs/heads/lab4-zk` 与 `refs/tags/lab4-r02^{}` 均指向本提交，旧 `refs/heads/lab4` 为 404。
+- 遗留：无。后续 R2 起继续在该分支推送。
+
+### 2027-01-02 · 实验四 ALU · 吴林锦开发，待朱凯审核
+
+- 从 `lab4-zk@ba95a78` 开发。沿用实验一 `fulladder.sv`、`rca.sv` 和 `alu.sv`，接入 Vivado 工程及五级流水线。保留 ori、andi，新增 add.w、addi.w、or、xor、lu12i.w、pcaddu12i、slti、srl.w。两路源寄存器独立前推，按 EX、MEM、WB 顺序选取最近的有效结果。
+- [复测命令、汇编与波形观察点](../CPU/Mcpu/tests/alu/README.md)。实验一 118 组向量全部通过。Vivado 2018.3 运行原 R1 启动和中途复位回归通过。T1、T2 分别执行 30、31 条，29、30 笔有效写回与 TEMU 逐笔一致。交叉编译重建的指令、数据 COE 均一致。
+- 另在临时目录用固定种子 20270102 生成 4096 条混合指令，独立 Python 模型、TEMU、XSim 的 3848 笔写回一致。临时改错 T1 第三笔参考值后，测试台在第 6 拍定位到 `0x80000008` 的 r5 差异。
+- `xc7z020clg400-1` CPU 核单独综合 0 错误、0 严重警告，8 个普通综合警告来自尚未使用的 `mem_aluop_i`。未做整机布线或实板验收。后续接 RAM 和分支时要检查 Load-use 暂停和错误路径冲刷，UART 仍由朱凯开发。

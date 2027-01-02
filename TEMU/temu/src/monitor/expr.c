@@ -7,9 +7,11 @@
 #include <regex.h>
 #include <stdlib.h>
 #include <errno.h>
+#include "burst.h"
 
 enum {
-	NOTYPE = 256, EQ, NEQ, AND, OR, NOT, NUM, REG
+	NOTYPE = 256, EQ, NEQ, LE, GE, LT, GT, AND, OR, NOT,
+	SHL, SHR, BAND, BOR, BXOR, BITNOT, MOD, NUM, REG
 };
 
 static struct rule {
@@ -18,8 +20,8 @@ static struct rule {
 } rules[] = {
 
 	/* Order matters: the first rule that matches at the current position wins,
-	 * so longer operators (==, !=, ||, &&) and hex numbers must come before
-	 * their shorter prefixes (=, !, |, &, decimal numbers).
+	 * so longer operators (==, !=, ||, &&, <=, >=, <<, >>) and hex numbers
+	 * must come before their shorter prefixes (=, !, |, &, <, >).
 	 */
 
 	{"[ \t]+",		NOTYPE},	// spaces
@@ -30,11 +32,22 @@ static struct rule {
 	{"&&",			AND},		// logical and
 	{"==",			EQ},		// equal
 	{"!=",			NEQ},		// not equal
+	{"<=",			LE},		// less or equal (unsigned)
+	{">=",			GE},		// greater or equal (unsigned)
+	{"<<",			SHL},		// shift left
+	{">>",			SHR},		// shift right (logical)
 	{"!",			NOT},		// logical not
+	{"~",			BITNOT},	// bitwise not
+	{"&",			BAND},		// bitwise and
+	{"\\|",			BOR},		// bitwise or
+	{"\\^",			BXOR},		// bitwise xor
+	{"<",			LT},		// less than (unsigned)
+	{">",			GT},		// greater than (unsigned)
 	{"\\+",			'+'},		// plus
 	{"-",			'-'},		// minus
-	{"\\*",			'*'},		// multiply
+	{"\\*",			'*'},		// multiply or unary dereference
 	{"/",			'/'},		// divide
+	{"%",			MOD},		// modulo
 	{"\\(",			'('},		// left parenthesis
 	{"\\)",			')'}		// right parenthesis
 };
@@ -197,29 +210,40 @@ static bool token_value(int i, uint32_t *out) {
 	}
 }
 
-/* Binding power of a binary operator; 0 means "not a binary operator". */
+/* Binding power of a binary operator; 0 means "not a binary operator".
+ * Mirrors C precedence, from lowest to highest; all binary operators are
+ * left-associative in eval(). */
 static int precedence(int type) {
 	switch(type) {
 		case OR:			return 1;
 		case AND:			return 2;
-		case EQ: case NEQ:		return 3;
-		case '+': case '-':		return 4;
-		case '*': case '/':		return 5;
+		case BOR:			return 3;
+		case BXOR:			return 4;
+		case BAND:			return 5;
+		case EQ: case NEQ:		return 6;
+		case LT: case LE: case GT: case GE:	return 7;
+		case SHL: case SHR:		return 8;
+		case '+': case '-':		return 9;
+		case '*': case '/': case MOD:	return 10;
 		default:			return 0;
 	}
 }
 
-/* Is the operator at index i a unary prefix (+x / -x / !x) rather than binary? */
+/* Is the operator at index i a unary prefix (+x / -x / !x / ~x / *x)
+ * rather than binary? A '*' is dereference exactly when an operand is
+ * expected at this position: at the start, after '(' or after another
+ * operator. Otherwise it is multiplication (e.g. "2 * $t0"). */
 static bool is_unary(int i, int p) {
 	int t = tokens[i].type;
 
-	if(t != '+' && t != '-' && t != NOT) {
+	if(t != '+' && t != '-' && t != NOT && t != BITNOT && t != '*') {
 		return false;
 	}
 	if(i == p) {
 		return true;
 	}
-	if(tokens[i - 1].type == '(' || tokens[i - 1].type == NOT) {
+	if(tokens[i - 1].type == '(' || tokens[i - 1].type == NOT ||
+			tokens[i - 1].type == BITNOT) {
 		return true;
 	}
 	return precedence(tokens[i - 1].type) > 0;
@@ -314,7 +338,7 @@ static uint32_t eval(int p, int q, bool *success, bool evaluate) {
 
 		/* must be a unary prefix operator */
 		t = tokens[p].type;
-		if(t != '+' && t != '-' && t != NOT) {
+		if(t != '+' && t != '-' && t != NOT && t != BITNOT && t != '*') {
 			printf("invalid expression near '%s'\n", tokens[p].str);
 			*success = false;
 			return 0;
@@ -330,6 +354,29 @@ static uint32_t eval(int p, int q, bool *success, bool evaluate) {
 		}
 		if(t == NOT) {
 			return (v == 0) ? 1 : 0;
+		}
+		if(t == BITNOT) {
+			return ~v;
+		}
+		if(t == '*') {
+			uint32_t phys;
+			uint32_t off;
+
+			/* Skipped short-circuit branch: parse only, no memory access. */
+			if(!evaluate) {
+				return 0;
+			}
+			/* Dereference reads one 32-bit word at the physical address
+			 * (highest bit cleared, like instruction fetch and `x`). */
+			phys = v & 0x7FFFFFFFu;
+			off = phys & (BURST_LEN - 1);
+			if(phys >= HW_MEM_SIZE || phys + 4 > HW_MEM_SIZE ||
+					(off + 4 > BURST_LEN && phys + BURST_LEN >= HW_MEM_SIZE)) {
+				printf("cannot dereference 0x%08x: address out of memory range\n", v);
+				*success = false;
+				return 0;
+			}
+			return mem_read(phys, 4);
 		}
 		return v;
 	}
@@ -367,6 +414,22 @@ static uint32_t eval(int p, int q, bool *success, bool evaluate) {
 					return 0;
 				}
 				return v1 / v2;
+			case MOD:
+				if(v2 == 0) {
+					printf("modulo by zero\n");
+					*success = false;
+					return 0;
+				}
+				return v1 % v2;
+			case SHL:	return v1 << (v2 & 31);
+			case SHR:	return v1 >> (v2 & 31);
+			case BAND:	return v1 & v2;
+			case BXOR:	return v1 ^ v2;
+			case BOR:	return v1 | v2;
+			case LT:	return (v1 < v2) ? 1 : 0;
+			case LE:	return (v1 <= v2) ? 1 : 0;
+			case GT:	return (v1 > v2) ? 1 : 0;
+			case GE:	return (v1 >= v2) ? 1 : 0;
 			case EQ:	return (v1 == v2) ? 1 : 0;
 			case NEQ:	return (v1 != v2) ? 1 : 0;
 			case AND:	return ((v1 != 0) && (v2 != 0)) ? 1 : 0;
