@@ -2,6 +2,8 @@
 
 吴林锦开发，朱凯复测。计划书见 [Markdown](../../../docs/lab4/开发计划.md) 和 [PDF](../../../docs/lab4/开发计划.pdf)。实验四的集成分支为 `lab4`，从实验三最终版 `v1.1-final` 起步。
 
+后续 ALU、T1 和 T2 的独立验证见 [运算指令复测](alu/README.md)。
+
 ## 用 Vivado 2018.3 复测
 
 在 Vivado 2018.3 命令行环境中进入仓库根目录，执行以下 PowerShell 命令。工作目录建议使用短英文路径。本机选择 PYNQ-Z2，器件为 `xc7z020clg400-1`。

@@ -550,3 +550,10 @@ x 1 $bad   -> unknown register '$bad' / Invalid expression
 - 实际完成：本地分支更名并把上游切到 `origin/lab4-zk`；远端新建 `refs/heads/lab4-zk`（沿用 `988a7cc`）并删除旧 `refs/heads/lab4`，`lab4-r01` 标签保留。本条追加仅为推送记录，RTL 代码零改动。
 - 验证：本机代理对 `github.com:443` 的 git 通道返回 502/Empty reply（直连超时），同一代理下 GitHub REST API 可达；按团队约定走 Git Data API 推送本提交与附注标签 `lab4-r02`，随后核对 `refs/heads/lab4-zk` 与 `refs/tags/lab4-r02^{}` 均指向本提交，旧 `refs/heads/lab4` 为 404。
 - 遗留：无。后续 R2 起继续在该分支推送。
+
+### 2027-01-02 · 实验四 ALU · 吴林锦开发，待朱凯审核
+
+- 从 `lab4-zk@ba95a78` 开发。沿用实验一 `fulladder.sv`、`rca.sv` 和 `alu.sv`，接入 Vivado 工程及五级流水线。保留 ori、andi，新增 add.w、addi.w、or、xor、lu12i.w、pcaddu12i、slti、srl.w。两路源寄存器独立前推，按 EX、MEM、WB 顺序选取最近的有效结果。
+- [复测命令、汇编与波形观察点](../CPU/Mcpu/tests/alu/README.md)。实验一 118 组向量全部通过。Vivado 2018.3 运行原 R1 启动和中途复位回归通过。T1、T2 分别执行 30、31 条，29、30 笔有效写回与 TEMU 逐笔一致。交叉编译重建的指令、数据 COE 均一致。
+- 另在临时目录用固定种子 20270102 生成 4096 条混合指令，独立 Python 模型、TEMU、XSim 的 3848 笔写回一致。临时改错 T1 第三笔参考值后，测试台在第 6 拍定位到 `0x80000008` 的 r5 差异。
+- `xc7z020clg400-1` CPU 核单独综合 0 错误、0 严重警告，8 个普通综合警告来自尚未使用的 `mem_aluop_i`。未做整机布线或实板验收。后续接 RAM 和分支时要检查 Load-use 暂停和错误路径冲刷，UART 仍由朱凯开发。
