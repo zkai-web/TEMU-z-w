@@ -557,3 +557,11 @@ x 1 $bad   -> unknown register '$bad' / Invalid expression
 - [复测命令、汇编与波形观察点](../CPU/Mcpu/tests/alu/README.md)。实验一 118 组向量全部通过。Vivado 2018.3 运行原 R1 启动和中途复位回归通过。T1、T2 分别执行 30、31 条，29、30 笔有效写回与 TEMU 逐笔一致。交叉编译重建的指令、数据 COE 均一致。
 - 另在临时目录用固定种子 20270102 生成 4096 条混合指令，独立 Python 模型、TEMU、XSim 的 3848 笔写回一致。临时改错 T1 第三笔参考值后，测试台在第 6 拍定位到 `0x80000008` 的 r5 差异。
 - `xc7z020clg400-1` CPU 核单独综合 0 错误、0 严重警告，8 个普通综合警告来自尚未使用的 `mem_aluop_i`。未做整机布线或实板验收。后续接 RAM 和分支时要检查 Load-use 暂停和错误路径冲刷，UART 仍由朱凯开发。
+
+### 2027-01-02 · R2 ALU 审核复测通过（朱凯）
+
+- 目标：复核吴林锦 `dev-wlj@c6ddfc5`（接入实验一 ALU、10 条运算/立即数指令、双源前推、T1/T2）。
+- 实际完成：`lab4-zk` 快进合入 `c6ddfc5`（`ba95a78..c6ddfc5`）；**未修改任何 RTL/测试代码**，仅新增复测记录 `docs/lab4/R2_ALU复测记录.md` 并追加本条 devlog。
+- 验证：本机 Vivado 2018.3 在全新英文短路径临时目录运行 `CPU/Mcpu/tests/alu/run_alu.ps1`：实验一向量 `ALL TESTS PASSED (118/118)`；`t1` `ALU PASS: 30 instructions, 29 TEMU writes`；`t2` `ALU PASS: 31 instructions, 30 TEMU writes`；两份 trace 与 `expected` 数值逐行一致。运行原 `run_r1.tcl`：`R1 PASS: two TEMU traces match, interrupted boot flushed`。另用独立 Python 解释器直接读 `t1/t2_inst.coe`、按 LA32 语义重算写回，与 expected 逐行一致（31 字/29 笔、32 字/30 笔）。本机未复跑 `check_temu.sh`（需 Linux/VM 与交叉工具链）。
+- 遗留：前推 MEM 路径在 R3 加入 Load 后须处理 load-use 暂停且不能前推 EX 阶段算出的地址；EX→ID 组合前推路径留待 R6 综合关注时序；`top.v` 仍为 debug-only 端口，R5/R6 处理。
+- 下一步（R3）：吴林锦接 RAM、补 4 条访存与 3 条分支，朱凯准备 T3/T4 审核。
